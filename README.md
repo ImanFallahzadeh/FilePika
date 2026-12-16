@@ -27,14 +27,14 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Choose a theme** | Start in dark mode or switch to light from the sidebar. FilePika remembers the choice between sessions. |
 
 > [!NOTE]
-> This build supports browsing and opening files. Copy, move, rename and delete are not implemented yet. Opening a file hands it to the operating system, which may run a program.
+> Opening a file hands it to the operating system, which may run a program. Only open files you trust.
 
 ## Run from source
 
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch feature/dual-pane https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/file-operations https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -46,6 +46,22 @@ cargo run --locked -p filepika -- ./crates
 ```
 
 **Try it in the project folder.** Type `core` to narrow the list to `filepika-core`. Press <kbd>Enter</kbd> to open it, then <kbd>Alt</kbd> + <kbd>←</kbd> to return to `crates`.
+
+## File operations
+
+Use the toolbar or these shortcuts on a single selected item. The toolbar shows progress and errors. You can keep browsing while a transfer runs.
+
+| Action | Shortcut | Behavior |
+| --- | --- | --- |
+| New folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | Type a name and press Enter. |
+| Rename | <kbd>F2</kbd> | The file extension is preserved unless you select the full name with Ctrl+A. |
+| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Store the selected path in FilePika's internal clipboard. |
+| Paste | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Copy or move into the active folder. A successful cut clears the clipboard. |
+| Move to Trash | <kbd>Delete</kbd> | Confirm the displayed item or press Esc to cancel. |
+
+**Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the FilePika clipboard. It does not exchange files with other apps.
+
+Existing items are never replaced. Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
 
 ## Dual pane
 
@@ -96,6 +112,8 @@ Changes made by other apps appear after a refresh. Filtering only searches the c
 | Source | Responsibility |
 | --- | --- |
 | [filepika-core](crates/filepika-core/src/lib.rs) | Directory enumeration, sorting, filtering and navigation history |
+| [File operations](crates/filepika-core/src/operations.rs) | Name checks, staged copies, exclusive moves and system Trash |
+| [Commands](crates/filepika/src/panes/commands.rs) | Toolbar, confirmation dialogs, clipboard and refresh after changes |
 | [Browser](crates/filepika/src/main.rs) | Background reads, keyboard input and opening files with the OS |
 | [Panes](crates/filepika/src/panes.rs) | Split view, focus routing and shared sidebar |
 | [Tabs](crates/filepika/src/tabs.rs) | Per-tab state, switching, closing and reopening folders |

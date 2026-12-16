@@ -3,3 +3,9 @@ name = "filepika-core"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[dependencies]
+renamore = "0.3.2"
+tempfile = "3"
+same-file = "1"
+trash = "5.4.2"

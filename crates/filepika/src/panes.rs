@@ -1,4 +1,5 @@
 use super::*;
+mod commands;
 
 pub(super) enum PaneEvent {
     Toggle,
@@ -10,6 +11,7 @@ impl EventEmitter<PaneEvent> for Browser {}
 // Each pane owns a Browser entity, including its tabs and pending I/O.
 // Collapsing the split hides the inactive entity without dropping its state.
 pub(super) struct Workspace {
+    ops: commands::Operations,
     panes: Vec<Entity<Browser>>,
     active: usize,
     split: bool,
@@ -18,6 +20,7 @@ pub(super) struct Workspace {
 impl Workspace {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut workspace = Self {
+            ops: Default::default(),
             panes: Vec::new(),
             active: 0,
             split: false,
@@ -98,12 +101,14 @@ impl Workspace {
         }
     }
 }
-impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Workspace {
+    fn content(&self, cx: &mut Context<Self>) -> Div {
         let active = &self.panes[self.active];
         let palette = active.read(cx).theme.palette();
         let mut root = div()
-            .size_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .flex()
             .text_sm()
             .bg(rgb(palette.canvas))
@@ -149,6 +154,23 @@ impl Render for Workspace {
             }
         }
         root
+    }
+}
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self.panes[self.active].read(cx).theme.palette();
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_sm()
+            .text_color(rgb(palette.text))
+            .bg(rgb(palette.canvas))
+            .capture_key_down(cx.listener(Self::operation_keys))
+            .child(self.command_bar(palette, cx))
+            .child(self.content(cx))
+            .when_some(self.dialog(palette, cx), |root, dialog| root.child(dialog))
     }
 }
 

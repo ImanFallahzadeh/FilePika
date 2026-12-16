@@ -1,3 +1,5 @@
+pub mod operations;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -92,6 +94,17 @@ impl History {
         self.paths.truncate(self.index + 1);
         self.paths.push(path);
         self.index += 1;
+    }
+    pub fn relocate(&mut self, from: &Path, to: &Path) {
+        for path in &mut self.paths {
+            if let Ok(rest) = path.strip_prefix(from) {
+                *path = if rest.as_os_str().is_empty() {
+                    to.to_owned()
+                } else {
+                    to.join(rest)
+                };
+            }
+        }
     }
     pub fn can_step(&self, delta: isize) -> bool {
         self.index
