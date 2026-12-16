@@ -19,20 +19,23 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 
 | | |
 | --- | --- |
+| **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
+| **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
+| **Preview files** | Toggle Grid with Ctrl+G and open Preview with Alt+P. Each tab remembers both settings. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
 | **Choose a theme** | Start in dark mode or switch to light from the sidebar. FilePika remembers the choice between sessions. |
 
 > [!NOTE]
-> This build supports browsing and opening files. Copy, move, rename and delete are not implemented yet. Opening a file hands it to the operating system, which may run a program.
+> Opening a file hands it to the operating system, which may run a program. Only open files you trust.
 
 ## Run from source
 
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch base https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/preview-thumbnails-grid https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -44,6 +47,81 @@ cargo run --locked -p filepika -- ./crates
 ```
 
 **Try it in the project folder.** Type `core` to narrow the list to `filepika-core`. Press <kbd>Enter</kbd> to open it, then <kbd>Alt</kbd> + <kbd>←</kbd> to return to `crates`.
+
+## Grid and preview
+
+Click **Grid** or press <kbd>Ctrl</kbd> + <kbd>G</kbd> to switch between list and grid. Use the arrow keys to move between tiles and hold Shift to extend the selection. Both layouts support drag and drop, right-click actions and image thumbnails.
+
+Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selection. The panel appears on the right in wide panes and below the files in narrow panes. Select multiple items to see file and folder counts and the combined size of selected files, excluding folder contents.
+
+- **Images** display a still preview and dimensions for PNG, JPEG, GIF, WebP and BMP. Files over 64 MiB and images that exceed decoding limits fall back to an icon and file details.
+- **Text and source code** show the first 8 KiB of UTF-8 text. Binary files and unsupported formats show file details.
+- **Refresh** with F5 after editing files in another app. Thumbnails are generated in the background and cached in memory.
+
+## File operations
+
+**Select multiple items.** Ctrl+click (Cmd+click on macOS) toggles a row. Shift+click selects a range. Ctrl+Shift+click adds a range. Shift+Up and Shift+Down adjust the range from the keyboard. Ctrl+A selects all visible rows in the active tab.
+
+**Right-click** a selected row to act on the group. Right-click a different row to act on that item alone. Right-click empty space for folder actions. Press Esc to dismiss the menu.
+
+**Drag within FilePika** onto a folder or into the other pane's file list to copy. Hold Shift when dropping to move. Dropping back into the source directory does nothing. Dragging between FilePika and other apps is currently unsupported.
+
+Copy, cut and Trash support multiple items. Rename takes one item at a time. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
+
+Use the toolbar or these shortcuts. The toolbar shows progress and errors. You can keep browsing while a transfer runs.
+
+| Action | Shortcut | Behavior |
+| --- | --- | --- |
+| New folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | Type a name and press Enter. |
+| Rename | <kbd>F2</kbd> | The file extension is preserved unless you select the full name with Ctrl+A. |
+| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Store the selected paths in FilePika's internal clipboard. |
+| Paste | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Copy or move into the active folder. A successful cut clears the clipboard. |
+| Move to Trash | <kbd>Delete</kbd> | Confirm the selection or press Esc to cancel. |
+
+### Transfer progress and history
+
+The toolbar shows the current item, batch count and **Cancel** button. Copies also show the current filename and bytes transferred against the size of the current file or folder. Each top-level item gets an equal segment of the progress bar.
+
+| Action | Shortcut | What happens |
+| --- | --- | --- |
+| Cancel | <kbd>Esc</kbd> | Stop at the next checkpoint. FilePika discards the unfinished copy and keeps completed items. A filesystem move or Trash request already in progress can finish. |
+| Undo | <kbd>Ctrl</kbd> + <kbd>Z</kbd> | Reverse the last batch of creates, renames, copies or moves. |
+| Redo | <kbd>Ctrl</kbd> + <kbd>Y</kbd> or <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> | Repeat an undone batch. A new successful operation clears redo. |
+
+Both panes share up to 50 undo batches for the current session. Undo removes a newly created folder only while it is empty. Undoing a copy checks its contents against a SHA-256 fingerprint before sending it to system Trash. Redo requires the original source with matching contents. If a name is taken, resolve the conflict and retry the remaining items.
+
+**Direct Trash actions** clear FilePika history after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
+
+**Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the FilePika clipboard. It does not exchange files with other apps.
+
+Existing items are never replaced. Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
+
+## Dual pane
+
+Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders side by side. The second pane starts in the current folder. Each pane has its own tabs, navigation history, selection and filter.
+
+| Action | Control |
+| --- | --- |
+| Switch the active pane | Click inside a pane or press <kbd>Tab</kbd> |
+| Open a folder on the other side | <kbd>Alt</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Enter</kbd> |
+| Return to one pane | <kbd>F6</kbd> keeps the active pane visible |
+
+The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.
+
+## Tabs
+
+Use **+** to open the current folder in a fresh tab. Click the tab title to switch, or **×** to close a tab. When the strip fills up, use the arrows to reach other tabs. The last tab stays open.
+
+| Action | Shortcut |
+| --- | --- |
+| Open the current folder in a new tab | <kbd>Ctrl</kbd> + <kbd>T</kbd> |
+| Open a folder in a new tab | Middle-click a folder row, or <kbd>Ctrl</kbd> + <kbd>Enter</kbd> on a selected folder |
+| Next or previous tab | <kbd>Ctrl</kbd> + <kbd>Tab</kbd> or <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd> |
+| Jump to a tab | <kbd>Ctrl</kbd> + <kbd>1</kbd> through <kbd>8</kbd>, or <kbd>Ctrl</kbd> + <kbd>9</kbd> for the last tab |
+| Close the active tab | <kbd>Ctrl</kbd> + <kbd>W</kbd> |
+| Reopen the last closed folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> |
+
+FilePika remembers up to ten closed folder paths while the window is open. Reopening a path starts a fresh tab.
 
 ## Keyboard guide
 
@@ -67,7 +145,11 @@ Changes made by other apps appear after a refresh. Filtering only searches the c
 | Source | Responsibility |
 | --- | --- |
 | [filepika-core](crates/filepika-core/src/lib.rs) | Directory enumeration, sorting, filtering and navigation history |
+| [File operations](crates/filepika-core/src/operations.rs) | Name checks, staged copies, exclusive moves and system Trash |
+| [Commands](crates/filepika/src/panes/commands.rs) | Toolbar, confirmation dialogs, clipboard and refresh after changes |
 | [Browser](crates/filepika/src/main.rs) | Background reads, keyboard input and opening files with the OS |
+| [Panes](crates/filepika/src/panes.rs) | Split view, focus routing and shared sidebar |
+| [Tabs](crates/filepika/src/tabs.rs) | Per-tab state, switching, closing and reopening folders |
 | [View](crates/filepika/src/view.rs) | GPUI sidebar, breadcrumbs, virtualized rows and interaction tests |
 | [Theme](crates/filepika/src/theme.rs) | Dark and light palettes and the saved preference |
 

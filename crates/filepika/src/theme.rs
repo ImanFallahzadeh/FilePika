@@ -91,7 +91,7 @@ impl Browser {
             Theme::Light => Theme::Dark,
         };
         if let Err(e) = self.theme.save() {
-            self.error = Some(format!("Could not save theme: {e}"))
+            self.current_mut().error = Some(format!("Could not save theme: {e}"))
         }
         cx.notify();
     }

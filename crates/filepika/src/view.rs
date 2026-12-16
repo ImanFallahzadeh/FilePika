@@ -27,7 +27,7 @@ fn control(t: Palette, id: &'static str) -> Stateful<Div> {
         .cursor_pointer()
         .hover(|s| s.bg(rgb(t.hover)))
 }
-fn bytes(n: u64) -> String {
+pub(super) fn bytes(n: u64) -> String {
     if n < 1024 {
         return format!("{n} B");
     }
@@ -54,8 +54,108 @@ const PLACE_ICONS: [&str; 8] = [
 ];
 
 impl Browser {
-    fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+    fn tab_bar(&self, t: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
+        let n = self.tabs.len();
+        let available = f32::from(window.viewport_size().width) - 196.;
+        let width = if self.split {
+            (available - 1.) / 2.
+        } else {
+            available
+        };
+        let capacity = (((width - 144.) / 154.) as usize).max(1);
+        let overflow = n > capacity;
+        let start = self
+            .active
+            .saturating_sub(capacity / 2)
+            .min(n.saturating_sub(capacity));
+        let mut strip = row()
+            .h(px(48.))
+            .flex_shrink_0()
+            .px_3()
+            .gap_1()
+            .bg(rgb(t.rail));
+        if overflow {
+            strip = strip.child(
+                control(t, "previous-tab")
+                    .px_1()
+                    .child(icon("M15 5L8 12L15 19", t.muted))
+                    .on_click(cx.listener(|s, _, _, cx| s.cycle_tab(true, cx))),
+            );
+        }
+        for (i, tab) in self.tabs.iter().enumerate().skip(start).take(capacity) {
+            let active = i == self.active;
+            let path = tab.history.current();
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+            let label = row()
+                .id(("tab", tab.id))
+                .debug_selector(|| format!("tab-{i}"))
+                .cursor_pointer()
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .pl_2()
+                .gap_2()
+                .child(icon(FOLDER, if active { t.accent } else { t.muted }).size(px(16.)))
+                .child(div().truncate().min_w_0().child(name))
+                .on_click(cx.listener(move |s, _, _, cx| s.activate_tab(i, cx)));
+            let close = row()
+                .id(("close", tab.id))
+                .debug_selector(|| format!("close-{i}"))
+                .size(px(23.))
+                .flex_shrink_0()
+                .rounded_md()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|el| el.bg(rgb(t.line)))
+                .child(icon("M6 6L18 18M6 18L18 6", t.muted).size(px(14.)))
+                .on_click(cx.listener(move |s, _, _, cx| s.close_tab(i, cx)));
+            strip = strip.child(
+                row()
+                    .w(px(181.))
+                    .min_w_0()
+                    .h(px(34.))
+                    .pr_1()
+                    .gap_1()
+                    .rounded_lg()
+                    .text_color(rgb(if active { t.text } else { t.muted }))
+                    .when(active, |el| {
+                        el.bg(rgb(t.surface)).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(!active, |el| el.hover(|el| el.bg(rgb(t.hover))))
+                    .child(label)
+                    .when(n > 1, |el| el.child(close)),
+            );
+        }
+        if overflow {
+            strip = strip.child(
+                control(t, "next-tab")
+                    .px_1()
+                    .child(icon("M9 5L16 12L9 19", t.muted))
+                    .on_click(cx.listener(|s, _, _, cx| s.cycle_tab(false, cx))),
+            );
+        }
+        strip.child(
+            control(t, "new-tab")
+                .px_2()
+                .flex_shrink_0()
+                .child(icon("M12 5V19M5 12H19", t.text))
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.new_tab(s.current().history.current().to_owned(), cx)
+                })),
+        )
+    }
+    pub(super) fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let dark = self.theme == Theme::Dark;
+        let root = self.current().history.current().ancestors().last().unwrap();
+        let locations = self
+            .places
+            .iter()
+            .map(|(name, path)| (*name, path.as_path()))
+            .chain([("Root", root)]);
         let places = div()
             .id("places")
             .flex_1()
@@ -69,9 +169,9 @@ impl Browser {
                     .mb_2()
                     .child("PLACES"),
             )
-            .children(self.places.iter().map(|(name, path)| {
-                let path = path.clone();
-                let active = self.history.current() == path;
+            .children(locations.map(|(name, path)| {
+                let path = path.to_owned();
+                let active = self.current().history.current() == path;
                 let i = [
                     "Home",
                     "Desktop",
@@ -83,7 +183,7 @@ impl Browser {
                     "Root",
                 ]
                 .iter()
-                .position(|label| label == name)
+                .position(|label| *label == name)
                 .unwrap_or(0);
                 control(t, name)
                     .mb_1()
@@ -98,8 +198,14 @@ impl Browser {
                         PLACE_ICONS[i],
                         if active { t.accent } else { t.muted },
                     ))
-                    .child(*name)
-                    .on_click(cx.listener(move |s, _, _, cx| s.visit(path.clone(), cx)))
+                    .child(name)
+                    .on_click(cx.listener(move |s, event: &ClickEvent, _, cx| {
+                        if event.modifiers().control || event.modifiers().platform {
+                            s.new_tab(path.clone(), cx)
+                        } else {
+                            s.visit(path.clone(), cx)
+                        }
+                    }))
             }));
         div()
             .flex()
@@ -129,6 +235,26 @@ impl Browser {
                     .child("FilePika"),
             )
             .child(places)
+            .child(
+                control(t, "split")
+                    .flex_shrink_0()
+                    .when(self.split, |el| el.bg(rgb(t.active)))
+                    .child(icon("M3 4H21V20H3ZM12 4V20", t.accent))
+                    .child(if self.split {
+                        "Single pane"
+                    } else {
+                        "Dual pane"
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_right()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .child("F6"),
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Toggle))),
+            )
             .child(
                 control(t, "choose")
                     .mt_2()
@@ -163,7 +289,7 @@ impl Browser {
             ("back", "M15 5L8 12L15 19", -1),
             ("forward", "M9 5L16 12L9 19", 1),
         ] {
-            let enabled = self.history.can_step(delta);
+            let enabled = self.current().history.can_step(delta);
             bar = bar.child(
                 control(t, id)
                     .px_2()
@@ -174,9 +300,12 @@ impl Browser {
                     }),
             );
         }
-        let path = self.history.current();
+        let path = self.current().history.current();
         let mut trail = row().flex_1().min_w_0().overflow_hidden().mx_2().gap_1();
-        let mut parts = path.ancestors().take(3).collect::<Vec<_>>();
+        let mut parts = path
+            .ancestors()
+            .take(if self.split { 1 } else { 3 })
+            .collect::<Vec<_>>();
         parts.reverse();
         for (i, part) in parts.into_iter().enumerate() {
             let dest = part.to_owned();
@@ -220,9 +349,125 @@ impl Browser {
         )
     }
 
-    fn item(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn preview_panel(&mut self, side: bool, cx: &mut Context<Self>) -> Div {
+        use preview::Content;
         let t = self.theme.palette();
-        let item = &self.listing.entries[self.visible[i]];
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .bg(rgb(t.rail))
+            .rounded_lg()
+            .mx_2()
+            .p_3()
+            .gap_2()
+            .overflow_hidden()
+            .when(side, |el| el.w(px(296.)).h_full())
+            .when(!side, |el| el.h(relative(0.43)))
+            .child(
+                row()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.muted))
+                            .child("Preview"),
+                    )
+                    .child(
+                        control(t, "close-preview")
+                            .h(px(24.))
+                            .px_1()
+                            .child(icon("M6 6L18 18M6 18L18 6", t.muted))
+                            .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx))),
+                    ),
+            );
+        let tab = self.current();
+        if tab.marked.len() > 1 {
+            let mut folders = 0;
+            let mut size = 0u64;
+            for &i in &tab.marked {
+                let e = &tab.listing.entries[tab.visible[i]];
+                folders += usize::from(e.folder);
+                size = size.saturating_add(e.size.unwrap_or_default());
+            }
+            return panel.child(format!("{} selected", tab.marked.len())).child(
+                div().text_xs().text_color(rgb(t.muted)).child(format!(
+                    "{} files · {folders} folders · {} in files",
+                    tab.marked.len() - folders,
+                    bytes(size)
+                )),
+            );
+        }
+        let Some(i) = tab.selected else {
+            return panel.child(
+                div()
+                    .text_color(rgb(t.muted))
+                    .child("Select a file to preview it."),
+            );
+        };
+        let content = self.content(i, true, cx);
+        let tab = self.current();
+        let e = &tab.listing.entries[tab.visible[i]];
+        let kind = if e.folder {
+            "Folder".to_string()
+        } else {
+            e.path
+                .extension()
+                .map(|s| s.to_string_lossy().to_uppercase())
+                .unwrap_or_else(|| "File".into())
+        };
+        let mut meta = kind;
+        if let Some(n) = e.size {
+            meta.push_str(&format!("  ·  {}", bytes(n)));
+        }
+        let mut body = div()
+            .id(("preview-body", tab.visible[i]))
+            .debug_selector(|| "preview-body".into())
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .text_sm();
+        body = match content {
+            Some(Content::Picture(image, w, h)) => {
+                meta.push_str(&format!("  ·  {w} × {h}"));
+                body.child(img(image).size_full().object_fit(ObjectFit::Contain))
+            }
+            Some(Content::Text(text, cut)) => {
+                if cut {
+                    meta.push_str("  ·  First 8 KiB");
+                }
+                body.child(div().text_xs().child(if text.is_empty() {
+                    "Empty file".to_string()
+                } else {
+                    text.to_string()
+                }))
+            }
+            Some(Content::Unavailable) => {
+                body.child(div().text_color(rgb(t.muted)).child(if e.folder {
+                    "Folder"
+                } else {
+                    "Preview unavailable"
+                }))
+            }
+            None => body.child("Loading…"),
+        };
+        panel = panel
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(e.name.clone()),
+            )
+            .child(div().text_xs().text_color(rgb(t.muted)).child(meta));
+        panel.child(body)
+    }
+
+    fn item(&mut self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let thumbnail = self.content(i, false, cx);
+        let grid = self.current().grid;
+        let t = self.theme.palette();
+        let item = &self.current().listing.entries[self.current().visible[i]];
         let kind = if item.folder {
             "Folder".to_owned()
         } else {
@@ -241,44 +486,131 @@ impl Browser {
             }
             _ => (FILE, t.blue),
         };
-        let selected = self.selected == Some(i);
+        let selected = self.current().marked.contains(&i);
+        let source = cx.entity();
+        let destination = item.path.clone();
+        let visual = match thumbnail {
+            Some(preview::Content::Picture(image, ..)) => img(image)
+                .w(px(if grid { 106. } else { 30. }))
+                .h(px(if grid { 78. } else { 30. }))
+                .object_fit(ObjectFit::Contain)
+                .rounded_md()
+                .flex_shrink_0()
+                .into_any_element(),
+            _ => icon(shape, color)
+                .size(px(if grid { 46. } else { 20. }))
+                .into_any_element(),
+        };
+        let name = div()
+            .min_w_0()
+            .truncate()
+            .when(item.hidden, |el| el.text_color(rgb(t.muted)))
+            .child(item.name.clone());
         row()
             .id(("entry", i))
             .debug_selector(|| format!("row-{i}"))
-            .w_full()
-            .h(px(42.))
-            .px_3()
             .rounded_md()
+            .when(grid, |el| {
+                el.flex_col()
+                    .justify_center()
+                    .gap_1()
+                    .px_2()
+                    .h(px(128.))
+                    .w(relative(1. / self.current().columns as f32))
+                    .border_1()
+                    .border_color(rgb(if selected { t.accent } else { t.canvas }))
+            })
+            .when(!grid, |el| el.w_full().h(px(42.)).px_3())
             .when(selected, |el| el.bg(rgb(t.active)))
             .when(!selected, |el| el.hover(|el| el.bg(rgb(t.hover))))
-            .child(icon(shape, color).size(px(20.)))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .when(item.hidden, |el| el.text_color(rgb(t.muted)))
-                    .child(item.name.clone()),
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .when(grid, |el| el.h(px(80.)).w_full().overflow_hidden())
+                    .when(!grid, |el| el.w(px(30.)))
+                    .child(visual),
             )
             .child(
-                div()
-                    .w(px(90.))
-                    .truncate()
-                    .text_xs()
-                    .text_color(rgb(t.muted))
-                    .child(kind),
+                name.when(grid, |el| el.w_full().text_center().text_xs())
+                    .when(!grid, |el| el.flex_1()),
             )
-            .child(
-                div()
-                    .w(px(92.))
-                    .text_right()
-                    .text_color(rgb(t.muted))
-                    .child(item.size.map(bytes).unwrap_or_default()),
+            .when(!grid && !self.split && !self.current().preview, |el| {
+                el.child(
+                    div()
+                        .w(px(90.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .child(kind),
+                )
+            })
+            .when(!grid, |el| {
+                el.child(
+                    div()
+                        .w(px(92.))
+                        .text_right()
+                        .text_color(rgb(t.muted))
+                        .child(item.size.map(bytes).unwrap_or_default()),
+                )
+            })
+            .on_drag(FileDrag(Default::default()), move |drag, offset, _, cx| {
+                let paths = source.update(cx, |s, cx| {
+                    if !s.current().marked.contains(&i) {
+                        s.current_mut().select(i, false, false);
+                        cx.notify();
+                    }
+                    s.current().selected_paths()
+                });
+                let count = paths.len();
+                let _ = drag.0.set(paths);
+                cx.new(|_| DragBadge { count, offset })
+            })
+            .when(item.folder, |el| {
+                el.drag_over::<FileDrag>(move |style, _, _, _| {
+                    style
+                        .bg(rgb(t.active))
+                        .border_1()
+                        .border_color(rgb(t.accent))
+                })
+                .on_drop(cx.listener(move |_, drag: &FileDrag, w, cx| {
+                    drag.drop_into(destination.clone(), w, cx)
+                }))
+            })
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |s, _, _, cx| s.open_folder_tab(i, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !s.current().marked.contains(&i) {
+                        s.current_mut().select(i, false, false);
+                    }
+                    cx.emit(PaneEvent::Menu(e.position));
+                    cx.notify();
+                }),
             )
             .on_click(cx.listener(move |s, event: &ClickEvent, window, cx| {
                 window.focus(&s.focus, cx);
-                let activate = s.selected == Some(i) && event.click_count() == 2;
-                s.selected = Some(i);
+                let m = event.modifiers();
+                if m.alt && s.current().listing.entries[s.current().visible[i]].folder {
+                    cx.emit(PaneEvent::OpenOther(
+                        s.current().listing.entries[s.current().visible[i]]
+                            .path
+                            .clone(),
+                    ));
+                    return;
+                }
+                let toggle = m.control || m.platform;
+                let activate = !toggle
+                    && !m.shift
+                    && s.current().selected == Some(i)
+                    && event.click_count() == 2;
+                s.current_mut().select(i, toggle, m.shift);
                 if activate {
                     s.open(i, cx)
                 }
@@ -286,43 +618,107 @@ impl Browser {
             }))
     }
 }
+struct FileDrag(std::cell::OnceCell<Vec<PathBuf>>);
+struct DragBadge {
+    count: usize,
+    offset: Point<Pixels>,
+}
+
+impl Render for DragBadge {
+    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let action = if w.modifiers().shift { "Move" } else { "Copy" };
+        div()
+            .pl(self.offset.x + px(12.))
+            .pt(self.offset.y + px(12.))
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(0x2859bd))
+                    .text_color(rgb(0xffffff))
+                    .child(format!("{action} · {}", self.count)),
+            )
+    }
+}
+
+impl FileDrag {
+    fn drop_into(&self, destination: PathBuf, w: &Window, cx: &mut Context<Browser>) {
+        cx.stop_propagation();
+        if let Some(paths) = self.0.get() {
+            cx.emit(PaneEvent::DropFiles {
+                paths: paths.clone(),
+                destination,
+                moving: w.modifiers().shift,
+            })
+        }
+    }
+}
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme.palette();
-        let path = self.history.current();
+        let grid = self.current().grid;
+        let preview = self.current().preview;
+        let pane_width = if self.split {
+            window.viewport_size().width / 2.
+        } else {
+            window.viewport_size().width - px(196.)
+        };
+        let side = pane_width >= px(680.);
+        let available = pane_width - px(if preview && side { 344. } else { 32. });
+        let columns = if grid {
+            ((available / px(134.)) as usize).max(1)
+        } else {
+            1
+        };
+        if self.current().columns != columns {
+            let tab = self.current_mut();
+            tab.columns = columns;
+            tab.scroll = UniformListScrollHandle::new();
+            if let Some(i) = tab.selected {
+                tab.scroll
+                    .scroll_to_item(i / columns, ScrollStrategy::Nearest);
+            }
+        }
+        // Keep at least one viewport cached, even on a large display.
+        self.media.thumb_limit = columns
+            * ((window.viewport_size().height / px(if grid { 132. } else { 42. })) as usize + 6);
+        let panel = preview.then(|| self.preview_panel(side, cx));
+        let path = self.current().history.current();
         let title = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let message = if self.busy {
+        let message = if self.current().busy {
             "Loading…"
-        } else if self.error.is_some() {
+        } else if self.current().error.is_some() {
             "Unable to show folder"
-        } else if self.query.is_empty() {
+        } else if self.current().query.is_empty() {
             "No visible items"
         } else {
             "No matching files"
         };
-        let total = self.visible.len();
+        let total = self.current().visible.len();
         let mut count = match total {
             1 => "1 item".to_owned(),
             _ => format!("{total} items"),
         };
-        if self.listing.skipped > 0 {
-            count += &format!("   ·   {} unreadable", self.listing.skipped)
+        if self.current().listing.skipped > 0 {
+            count += &format!("   ·   {} unreadable", self.current().listing.skipped)
         }
-        let wide = window.viewport_size().width > px(880.);
+        let wide = !self.split && window.viewport_size().width > px(880.);
         let filter = row()
             .id("filter")
             .debug_selector(|| "filter".into())
             .px_3()
             .h(px(36.))
             .w(px(if wide { 236. } else { 168. }))
+            .when(self.split, |el| el.flex_1().min_w_0())
             .bg(rgb(t.surface))
             .rounded_lg()
             .border_1()
-            .border_color(rgb(if self.query.is_empty() {
+            .border_color(rgb(if self.current().query.is_empty() {
                 t.line
             } else {
                 t.accent
@@ -335,25 +731,25 @@ impl Render for Browser {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(rgb(if self.query.is_empty() {
+                    .text_color(rgb(if self.current().query.is_empty() {
                         t.muted
                     } else {
                         t.text
                     }))
-                    .child(if self.query.is_empty() {
+                    .child(if self.current().query.is_empty() {
                         "Type to filter".to_owned()
                     } else {
-                        self.query.clone()
+                        self.current().query.clone()
                     }),
             )
-            .when(!self.query.is_empty(), |el| {
+            .when(!self.current().query.is_empty(), |el| {
                 el.child(
                     control(t, "clear")
                         .px_1()
                         .h(px(24.))
                         .child(icon("M6 6L18 18M6 18L18 6", t.text))
                         .on_click(cx.listener(|s, _, _, cx| {
-                            s.query.clear();
+                            s.current_mut().query.clear();
                             s.filter(cx)
                         })),
                 )
@@ -362,52 +758,106 @@ impl Render for Browser {
             .h(px(74.))
             .flex_shrink_0()
             .px_5()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child(title),
-            )
+            .when(!self.split, |el| {
+                el.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xl()
+                        .font_weight(FontWeight::BOLD)
+                        .child(title),
+                )
+            })
             .child(filter)
+            .child(
+                control(t, "grid-toggle")
+                    .px_2()
+                    .child(icon(
+                        if grid {
+                            "M4 6H20M4 12H20M4 18H20"
+                        } else {
+                            "M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"
+                        },
+                        t.text,
+                    ))
+                    .when(wide, |el| {
+                        el.text_xs().child(if grid { "List" } else { "Grid" })
+                    })
+                    .on_click(cx.listener(|s, _, _, cx| s.toggle_grid(cx))),
+            )
+            .child(
+                control(t, "preview-toggle")
+                    .px_2()
+                    .when(preview, |el| el.bg(rgb(t.active)))
+                    .child(icon(
+                        "M3 4H21V20H3ZM14 4V20",
+                        if preview { t.accent } else { t.text },
+                    ))
+                    .when(wide, |el| el.text_xs().child("Preview"))
+                    .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx))),
+            )
             .child(
                 control(t, "hidden")
                     .px_2()
                     .text_xs()
-                    .when(self.hidden, |el| el.bg(rgb(t.active)))
-                    .child(icon(EYE, if self.hidden { t.accent } else { t.muted }))
-                    .child(if self.hidden {
-                        "Hide hidden"
-                    } else {
-                        "Show hidden"
+                    .when(self.current().hidden, |el| el.bg(rgb(t.active)))
+                    .child(icon(
+                        EYE,
+                        if self.current().hidden {
+                            t.accent
+                        } else {
+                            t.muted
+                        },
+                    ))
+                    .when(!self.split, |el| {
+                        el.child(if self.current().hidden {
+                            "Hide hidden"
+                        } else {
+                            "Show hidden"
+                        })
                     })
                     .on_click(cx.listener(|s, _, _, cx| {
-                        s.hidden = !s.hidden;
+                        s.current_mut().hidden = !s.current().hidden;
                         s.filter(cx)
                     })),
             );
         let table = div()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, e: &MouseDownEvent, _, cx| {
+                    s.current_mut().clear_selection();
+                    cx.emit(PaneEvent::Menu(e.position));
+                    cx.notify();
+                }),
+            )
+            .on_drop(cx.listener(|s, drag: &FileDrag, w, cx| {
+                drag.drop_into(s.current().history.current().to_owned(), w, cx)
+            }))
             .flex_1()
             .min_h_0()
             .px_3()
             .flex()
             .flex_col()
-            .child(
-                row()
-                    .h(px(32.))
-                    .flex_shrink_0()
-                    .px_3()
-                    .rounded_md()
-                    .bg(rgb(t.surface))
-                    .text_xs()
-                    .text_color(rgb(t.muted))
-                    .child(div().flex_1().child("Name"))
-                    .child(div().w(px(90.)).child("Type"))
-                    .child(div().w(px(92.)).text_right().child("Size")),
-            )
-            .when_some(self.error.clone(), |el, e| {
+            .min_w_0()
+            .when(!grid, |el| {
+                el.child(
+                    row()
+                        .h(px(32.))
+                        .flex_shrink_0()
+                        .px_3()
+                        .rounded_md()
+                        .bg(rgb(t.surface))
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .child(div().flex_1().child("Name"))
+                        .when(!self.split && !preview, |el| {
+                            el.child(div().w(px(90.)).child("Type"))
+                        })
+                        .child(div().w(px(92.)).text_right().child("Size")),
+                )
+            })
+            .when_some(self.current().error.clone(), |el, e| {
                 el.child(div().px_3().py_2().text_color(rgb(t.error)).child(e))
             })
             .when(total == 0, |el| {
@@ -422,13 +872,30 @@ impl Render for Browser {
             .when(total > 0, |el| {
                 el.child(
                     uniform_list(
-                        "files",
-                        total,
-                        cx.processor(|s, range: Range<usize>, _, cx| {
-                            range.map(|i| s.item(i, cx)).collect()
+                        ("files", self.current().id),
+                        total.div_ceil(columns),
+                        cx.processor(move |s, range: Range<usize>, _, cx| {
+                            range
+                                .map(|r| {
+                                    if grid {
+                                        let first = r * columns;
+                                        div()
+                                            .flex()
+                                            .w_full()
+                                            .h(px(132.))
+                                            .children(
+                                                (first..(first + columns).min(total))
+                                                    .map(|i| s.item(i, cx)),
+                                            )
+                                            .into_any_element()
+                                    } else {
+                                        s.item(r, cx).into_any_element()
+                                    }
+                                })
+                                .collect()
                         }),
                     )
-                    .track_scroll(&self.scroll)
+                    .track_scroll(&self.current().scroll)
                     .flex_1()
                     .w_full(),
                 )
@@ -449,8 +916,12 @@ impl Render for Browser {
                     .truncate()
                     .child(path.display().to_string()),
             )
-            .when(self.selected.is_some(), |el| {
-                el.child(div().text_color(rgb(t.accent)).child("1 selected"))
+            .when(self.current().selected.is_some(), |el| {
+                el.child(
+                    div()
+                        .text_color(rgb(t.accent))
+                        .child(format!("{} selected", self.current().marked.len())),
+                )
             })
             .child(count);
         div()
@@ -461,7 +932,7 @@ impl Render for Browser {
             .text_sm()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::keys))
-            .child(self.sidebar(t, cx))
+            .when(!self.split, |el| el.child(self.sidebar(t, cx)))
             .child(
                 div()
                     .flex_1()
@@ -469,9 +940,19 @@ impl Render for Browser {
                     .flex()
                     .flex_col()
                     .h_full()
+                    .child(self.tab_bar(t, window, cx))
                     .child(self.toolbar(t, cx))
                     .child(header)
-                    .child(table)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .when(!side, |el| el.flex_col())
+                            .child(table)
+                            .when_some(panel, |el, p| el.child(p)),
+                    )
                     .child(footer),
             )
     }
@@ -502,7 +983,7 @@ mod input_tests {
         let pos = cx.debug_bounds("row-0").expect("first entry").center();
         cx.simulate_click(pos, Modifiers::none());
         cx.run_until_parked();
-        assert_eq!(app.read_with(cx, |s, _| s.selected), Some(0));
+        assert_eq!(app.read_with(cx, |s, _| s.current().selected), Some(0));
         cx.simulate_event(MouseDownEvent {
             position: pos,
             button: MouseButton::Left,
@@ -518,7 +999,7 @@ mod input_tests {
         });
         cx.run_until_parked();
         assert_eq!(
-            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            app.read_with(cx, |s, _| s.current().history.current().to_owned()),
             root.join("src")
         );
         // Pressing Up and releasing outside it must cancel navigation.
@@ -527,7 +1008,7 @@ mod input_tests {
         cx.simulate_mouse_up(pos, MouseButton::Left, Modifiers::none());
         cx.run_until_parked();
         assert_eq!(
-            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            app.read_with(cx, |s, _| s.current().history.current().to_owned()),
             root.join("src")
         );
         for (button, path) in [
@@ -539,7 +1020,7 @@ mod input_tests {
             cx.simulate_click(pos, Modifiers::none());
             cx.run_until_parked();
             assert_eq!(
-                app.read_with(cx, |s, _| s.history.current().to_owned()),
+                app.read_with(cx, |s, _| s.current().history.current().to_owned()),
                 path
             );
         }
@@ -547,7 +1028,11 @@ mod input_tests {
     #[gpui::test]
     fn controls_survive_theme_change(cx: &mut TestAppContext) {
         use super::Theme;
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_owned();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/view.rs"), "").unwrap();
+        std::fs::write(root.join("src/other.rs"), "").unwrap();
         let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.join("src"), w, cx));
         let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
             let pos = cx
@@ -561,16 +1046,16 @@ mod input_tests {
         click(cx, "theme");
         assert_eq!(app.read_with(cx, |s, _| s.theme), Theme::Light);
         click(cx, "hidden");
-        assert!(app.read_with(cx, |s, _| s.hidden));
+        assert!(app.read_with(cx, |s, _| s.current().hidden));
         click(cx, "filter");
         cx.simulate_keystrokes("v i e w");
         cx.run_until_parked();
-        assert_eq!(app.read_with(cx, |s, _| s.visible.len()), 1);
+        assert_eq!(app.read_with(cx, |s, _| s.current().visible.len()), 1);
         click(cx, "clear");
-        assert!(app.read_with(cx, |s, _| s.query.is_empty()));
+        assert!(app.read_with(cx, |s, _| s.current().query.is_empty()));
         click(cx, "crumb-1");
         assert_eq!(
-            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            app.read_with(cx, |s, _| s.current().history.current().to_owned()),
             root
         );
         cx.simulate_keystrokes("ctrl-shift-l");
