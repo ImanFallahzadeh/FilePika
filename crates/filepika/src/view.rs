@@ -14,6 +14,19 @@ fn icon(path: &str, color: u32) -> Svg {
         .flex_shrink_0()
         .text_color(rgb(color))
 }
+fn mascot() -> std::sync::Arc<RenderImage> {
+    use std::sync::{Arc, OnceLock};
+    static ICON: OnceLock<Arc<RenderImage>> = OnceLock::new();
+    ICON.get_or_init(|| {
+        let mut pixels = app_icon();
+        // GPUI renders BGRA pixels.
+        for pixel in pixels.pixels_mut() {
+            pixel.0.swap(0, 2);
+        }
+        Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
+    })
+    .clone()
+}
 fn row() -> Div {
     div().flex().items_center().gap_2()
 }
@@ -224,14 +237,7 @@ impl Browser {
                     .gap_3()
                     .text_xl()
                     .font_weight(FontWeight::BOLD)
-                    .child(
-                        row()
-                            .size(px(32.))
-                            .justify_center()
-                            .rounded_lg()
-                            .bg(rgb(0xff914d))
-                            .child(icon(FOLDER, 0x26180d).size(px(21.))),
-                    )
+                    .child(img(mascot()).size(px(38.)).flex_shrink_0())
                     .child("FilePika"),
             )
             .child(places)
@@ -973,11 +979,12 @@ mod tests {
 mod input_tests {
     use super::Browser;
     use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
-    use std::path::PathBuf;
 
     #[gpui::test]
     fn mouse_navigation(cx: &mut TestAppContext) {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_owned();
+        std::fs::create_dir(root.join("src")).unwrap();
         let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
         cx.run_until_parked();
         let pos = cx.debug_bounds("row-0").expect("first entry").center();

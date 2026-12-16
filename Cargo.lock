@@ -1513,6 +1513,7 @@ name = "filepika"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "embed-resource",
  "filepika-core",
  "gpui",
  "gpui_platform",

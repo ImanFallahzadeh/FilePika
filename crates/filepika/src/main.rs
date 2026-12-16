@@ -293,6 +293,12 @@ impl Browser {
     }
 }
 
+fn app_icon() -> image::RgbaImage {
+    image::load_from_memory(include_bytes!("../assets/filepika.png"))
+        .expect("bundled FilePika icon")
+        .into_rgba8()
+}
+
 fn main() {
     let path = std::env::args_os()
         .nth(1)
@@ -311,6 +317,8 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                #[cfg(target_os = "linux")]
+                icon: Some(std::sync::Arc::new(app_icon())),
                 window_min_size: Some(size(px(720.), px(460.))),
                 ..Default::default()
             },

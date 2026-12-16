@@ -246,7 +246,9 @@ mod tests {
 
     #[gpui::test]
     fn alt_click_opens_the_folder_in_the_opposite_pane(cx: &mut TestAppContext) {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_owned();
+        std::fs::create_dir(root.join("src")).unwrap();
         let (workspace, cx) = cx.add_window_view(|w, cx| Workspace::new(root.clone(), w, cx));
         let row = cx.debug_bounds("row-0").unwrap().center();
         cx.simulate_click(

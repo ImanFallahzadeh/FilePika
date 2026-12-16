@@ -197,7 +197,9 @@ mod tests {
 
     #[gpui::test]
     fn tab_buttons_and_background_close(cx: &mut TestAppContext) {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_owned();
+        std::fs::create_dir(root.join("src")).unwrap();
         let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
         let pos = cx.debug_bounds("row-0").unwrap().center();
         cx.simulate_mouse_down(pos, gpui::MouseButton::Middle, Modifiers::none());
