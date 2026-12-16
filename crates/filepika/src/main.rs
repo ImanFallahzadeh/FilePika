@@ -77,7 +77,7 @@ impl Browser {
         tab.busy = true;
         tab.visible.clear();
         tab.listing = Listing::default();
-        tab.selected = None;
+        tab.clear_selection();
         cx.notify();
         let scan = cx.background_spawn(async move { Listing::read(&path) });
         cx.spawn(async move |this, cx| {
@@ -179,6 +179,10 @@ impl Browser {
         }
         if k.modifiers.control || k.modifiers.platform {
             match k.key.as_str() {
+                "a" => {
+                    self.current_mut().select_all();
+                    cx.notify();
+                }
                 "t" if k.modifiers.shift => {
                     if let Some(path) = self.closed.pop() {
                         self.new_tab(path, cx)
@@ -244,7 +248,7 @@ impl Browser {
                         (i + 1).min(self.current().visible.len() - 1)
                     }
                 });
-                self.current_mut().selected = Some(i);
+                self.current_mut().select(i, false, k.modifiers.shift);
                 self.current()
                     .scroll
                     .scroll_to_item(i, ScrollStrategy::Nearest);

@@ -370,7 +370,9 @@ impl Browser {
             }
             _ => (FILE, t.blue),
         };
-        let selected = self.current().selected == Some(i);
+        let selected = self.current().marked.contains(&i);
+        let source = cx.entity();
+        let destination = item.path.clone();
         row()
             .id(("entry", i))
             .debug_selector(|| format!("row-{i}"))
@@ -406,27 +408,102 @@ impl Browser {
                     .text_color(rgb(t.muted))
                     .child(item.size.map(bytes).unwrap_or_default()),
             )
+            .on_drag(FileDrag(Default::default()), move |drag, offset, _, cx| {
+                let paths = source.update(cx, |s, cx| {
+                    if !s.current().marked.contains(&i) {
+                        s.current_mut().select(i, false, false);
+                        cx.notify();
+                    }
+                    s.current().selected_paths()
+                });
+                let count = paths.len();
+                let _ = drag.0.set(paths);
+                cx.new(|_| DragBadge { count, offset })
+            })
+            .when(item.folder, |el| {
+                el.drag_over::<FileDrag>(move |style, _, _, _| {
+                    style
+                        .bg(rgb(t.active))
+                        .border_1()
+                        .border_color(rgb(t.accent))
+                })
+                .on_drop(cx.listener(move |_, drag: &FileDrag, w, cx| {
+                    drag.drop_into(destination.clone(), w, cx)
+                }))
+            })
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |s, _, _, cx| s.open_folder_tab(i, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if !s.current().marked.contains(&i) {
+                        s.current_mut().select(i, false, false);
+                    }
+                    cx.emit(PaneEvent::Menu(e.position));
+                    cx.notify();
+                }),
+            )
             .on_click(cx.listener(move |s, event: &ClickEvent, window, cx| {
                 window.focus(&s.focus, cx);
-                if event.modifiers().shift {
-                    let tab = s.current();
-                    let entry = &tab.listing.entries[tab.visible[i]];
-                    if entry.folder {
-                        cx.emit(PaneEvent::OpenOther(entry.path.clone()));
-                        return;
-                    }
-                }
-                if event.modifiers().control || event.modifiers().platform {
-                    s.open_folder_tab(i, cx);
+                let m = event.modifiers();
+                if m.alt && s.current().listing.entries[s.current().visible[i]].folder {
+                    cx.emit(PaneEvent::OpenOther(
+                        s.current().listing.entries[s.current().visible[i]]
+                            .path
+                            .clone(),
+                    ));
                     return;
                 }
-                let activate = s.current().selected == Some(i) && event.click_count() == 2;
-                s.current_mut().selected = Some(i);
+                let toggle = m.control || m.platform;
+                let activate = !toggle
+                    && !m.shift
+                    && s.current().selected == Some(i)
+                    && event.click_count() == 2;
+                s.current_mut().select(i, toggle, m.shift);
                 if activate {
                     s.open(i, cx)
                 }
                 cx.notify();
             }))
+    }
+}
+struct FileDrag(std::cell::OnceCell<Vec<PathBuf>>);
+struct DragBadge {
+    count: usize,
+    offset: Point<Pixels>,
+}
+
+impl Render for DragBadge {
+    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let action = if w.modifiers().shift { "Move" } else { "Copy" };
+        div()
+            .pl(self.offset.x + px(12.))
+            .pt(self.offset.y + px(12.))
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(0x2859bd))
+                    .text_color(rgb(0xffffff))
+                    .child(format!("{action} · {}", self.count)),
+            )
+    }
+}
+
+impl FileDrag {
+    fn drop_into(&self, destination: PathBuf, w: &Window, cx: &mut Context<Browser>) {
+        cx.stop_propagation();
+        if let Some(paths) = self.0.get() {
+            cx.emit(PaneEvent::DropFiles {
+                paths: paths.clone(),
+                destination,
+                moving: w.modifiers().shift,
+            })
+        }
     }
 }
 impl Render for Browser {
@@ -544,6 +621,17 @@ impl Render for Browser {
                     })),
             );
         let table = div()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, e: &MouseDownEvent, _, cx| {
+                    s.current_mut().clear_selection();
+                    cx.emit(PaneEvent::Menu(e.position));
+                    cx.notify();
+                }),
+            )
+            .on_drop(cx.listener(|s, drag: &FileDrag, w, cx| {
+                drag.drop_into(s.current().history.current().to_owned(), w, cx)
+            }))
             .flex_1()
             .min_h_0()
             .px_3()
@@ -605,7 +693,11 @@ impl Render for Browser {
                     .child(path.display().to_string()),
             )
             .when(self.current().selected.is_some(), |el| {
-                el.child(div().text_color(rgb(t.accent)).child("1 selected"))
+                el.child(
+                    div()
+                        .text_color(rgb(t.accent))
+                        .child(format!("{} selected", self.current().marked.len())),
+                )
             })
             .child(count);
         div()

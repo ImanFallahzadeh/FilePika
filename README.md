@@ -19,8 +19,8 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 
 | | |
 | --- | --- |
-| **Browse side by side** | Press F6 for two independent panes. Shift+click a folder to open it in the opposite pane. |
-| **Work across folders** | Open a folder in a new tab with Ctrl+click. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
+| **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
+| **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
@@ -34,7 +34,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch feature/file-operations https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/multi-select-drag-drop https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -49,15 +49,23 @@ cargo run --locked -p filepika -- ./crates
 
 ## File operations
 
-Use the toolbar or these shortcuts on a single selected item. The toolbar shows progress and errors. You can keep browsing while a transfer runs.
+**Select multiple items.** Ctrl+click (Cmd+click on macOS) toggles a row. Shift+click selects a range. Ctrl+Shift+click adds a range. Shift+Up and Shift+Down adjust the range from the keyboard. Ctrl+A selects all visible rows in the active tab.
+
+**Right-click** a selected row to act on the group. Right-click a different row to act on that item alone. Right-click empty space for folder actions. Press Esc to dismiss the menu.
+
+**Drag within FilePika** onto a folder or into the other pane's file list to copy. Hold Shift when dropping to move. Dropping back into the source directory does nothing. Dragging between FilePika and other apps is currently unsupported.
+
+Copy, cut and Trash support multiple items. Rename takes one item at a time. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
+
+Use the toolbar or these shortcuts. The toolbar shows progress and errors. You can keep browsing while a transfer runs.
 
 | Action | Shortcut | Behavior |
 | --- | --- | --- |
 | New folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | Type a name and press Enter. |
 | Rename | <kbd>F2</kbd> | The file extension is preserved unless you select the full name with Ctrl+A. |
-| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Store the selected path in FilePika's internal clipboard. |
+| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Store the selected paths in FilePika's internal clipboard. |
 | Paste | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Copy or move into the active folder. A successful cut clears the clipboard. |
-| Move to Trash | <kbd>Delete</kbd> | Confirm the displayed item or press Esc to cancel. |
+| Move to Trash | <kbd>Delete</kbd> | Confirm the selection or press Esc to cancel. |
 
 **Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the FilePika clipboard. It does not exchange files with other apps.
 
@@ -70,7 +78,7 @@ Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders sid
 | Action | Control |
 | --- | --- |
 | Switch the active pane | Click inside a pane or press <kbd>Tab</kbd> |
-| Open a folder on the other side | <kbd>Shift</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Enter</kbd> |
+| Open a folder on the other side | <kbd>Alt</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Enter</kbd> |
 | Return to one pane | <kbd>F6</kbd> keeps the active pane visible |
 
 The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.
@@ -82,7 +90,7 @@ Use **+** to open the current folder in a fresh tab. Click the tab title to swit
 | Action | Shortcut |
 | --- | --- |
 | Open the current folder in a new tab | <kbd>Ctrl</kbd> + <kbd>T</kbd> |
-| Open a folder in a new tab | <kbd>Ctrl</kbd> + click, or <kbd>Ctrl</kbd> + <kbd>Enter</kbd> on a selected folder |
+| Open a folder in a new tab | Middle-click a folder row, or <kbd>Ctrl</kbd> + <kbd>Enter</kbd> on a selected folder |
 | Next or previous tab | <kbd>Ctrl</kbd> + <kbd>Tab</kbd> or <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd> |
 | Jump to a tab | <kbd>Ctrl</kbd> + <kbd>1</kbd> through <kbd>8</kbd>, or <kbd>Ctrl</kbd> + <kbd>9</kbd> for the last tab |
 | Close the active tab | <kbd>Ctrl</kbd> + <kbd>W</kbd> |

@@ -4,7 +4,8 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
-    clipboard: Option<(PathBuf, Transfer)>,
+    clipboard: Option<(Vec<PathBuf>, Transfer)>,
+    menu: Option<Point<Pixels>>,
     prompt: Option<Prompt>,
     running: bool,
     status: String,
@@ -34,6 +35,7 @@ impl Command {
 }
 
 struct Prompt {
+    trash_paths: Vec<PathBuf>,
     command: Command,
     path: PathBuf,
     text: String,
@@ -110,11 +112,6 @@ impl Prompt {
     }
 }
 impl Workspace {
-    fn selected_path(&self, cx: &App) -> Option<PathBuf> {
-        let t = self.panes[self.active].read(cx).current();
-        Some(t.listing.entries[*t.visible.get(t.selected?)?].path.clone())
-    }
-
     pub(super) fn operation_keys(
         &mut self,
         e: &KeyDownEvent,
@@ -122,6 +119,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let k = &e.keystroke;
+        if self.ops.menu.take().is_some() {
+            cx.notify();
+            if k.key == "escape" {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if let Some(prompt) = &mut self.ops.prompt {
             cx.stop_propagation();
             match k.key.as_str() {
@@ -170,15 +174,8 @@ impl Workspace {
         let tab = self.panes[self.active].read(cx).current();
         let parent = tab.history.current().to_owned();
         if cmd == Command::Paste {
-            if let Some((source, mode)) = self.ops.clipboard.clone() {
-                self.start(
-                    Operation::Paste {
-                        source,
-                        parent,
-                        mode,
-                    },
-                    cx,
-                );
+            if let Some((sources, mode)) = self.ops.clipboard.clone() {
+                self.transfer(sources, parent, mode, true, cx);
             } else {
                 self.ops.status = "Copy or cut an item in FilePika first".into();
             }
@@ -186,6 +183,7 @@ impl Workspace {
         }
         if cmd == Command::New {
             self.ops.prompt = Some(Prompt {
+                trash_paths: vec![],
                 command: cmd,
                 path: parent,
                 text: "New folder".into(),
@@ -193,7 +191,8 @@ impl Workspace {
             });
             return;
         }
-        let Some(path) = self.selected_path(cx) else {
+        let paths = tab.selected_paths();
+        let Some(path) = paths.first().cloned() else {
             self.ops.status = "Select an item first".into();
             return;
         };
@@ -204,10 +203,18 @@ impl Workspace {
                 } else {
                     Transfer::Cut
                 };
-                self.ops.clipboard = Some((path, mode));
+                self.ops.clipboard = Some((paths, mode));
             }
             Command::Rename | Command::Trash => {
-                let text = path.file_name().unwrap().to_string_lossy().into_owned();
+                if cmd == Command::Rename && paths.len() != 1 {
+                    self.ops.status = "Select just one item to rename".into();
+                    return;
+                }
+                let text = if paths.len() > 1 {
+                    format!("{} selected items", paths.len())
+                } else {
+                    path.file_name().unwrap().to_string_lossy().into_owned()
+                };
                 let end = if tab.listing.entries[tab.visible[tab.selected.unwrap()]].folder {
                     text.len()
                 } else {
@@ -215,6 +222,7 @@ impl Workspace {
                         .map_or(text.len(), |s| s.to_string_lossy().len().min(text.len()))
                 };
                 self.ops.prompt = Some(Prompt {
+                    trash_paths: if cmd == Command::Trash { paths } else { vec![] },
                     command: cmd,
                     path,
                     selection: 0..end,
@@ -238,15 +246,70 @@ impl Workspace {
                 source: p.path,
                 name: p.text,
             },
-            Command::Trash => Operation::Trash(p.path),
+            Command::Trash => {
+                self.start(
+                    p.trash_paths.into_iter().map(Operation::Trash).collect(),
+                    false,
+                    cx,
+                );
+                return;
+            }
             _ => unreachable!(),
         };
-        self.start(operation, cx)
+        self.start(vec![operation], false, cx)
     }
 
-    fn start(&mut self, op: Operation, cx: &mut Context<Self>) {
+    fn transfer(
+        &mut self,
+        paths: Vec<PathBuf>,
+        parent: PathBuf,
+        mode: Transfer,
+        clipboard: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let jobs = paths
+            .into_iter()
+            .map(|source| Operation::Paste {
+                source,
+                parent: parent.clone(),
+                mode,
+            })
+            .collect();
+        self.start(jobs, clipboard && mode == Transfer::Cut, cx)
+    }
+    pub(super) fn drop_files(
+        &mut self,
+        paths: &[PathBuf],
+        parent: &std::path::Path,
+        moving: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if paths
+            .iter()
+            .any(|p| p == parent || p.parent() == Some(parent))
+        {
+            return;
+        }
+        self.transfer(
+            paths.to_vec(),
+            parent.to_owned(),
+            if moving {
+                Transfer::Cut
+            } else {
+                Transfer::Copy
+            },
+            false,
+            cx,
+        );
+    }
+    fn start(&mut self, jobs: Vec<Operation>, consume_cut: bool, cx: &mut Context<Self>) {
+        if jobs.is_empty() || self.ops.running || self.ops.prompt.is_some() {
+            return;
+        }
+        self.ops.failed = false;
+        self.ops.menu = None;
         self.ops.running = true;
-        self.ops.status = match &op {
+        self.ops.status = match &jobs[0] {
             Operation::Create { .. } => "Creating folder…",
             Operation::Rename { .. } => "Renaming…",
             Operation::Trash(_) => "Moving to Trash…",
@@ -259,15 +322,35 @@ impl Workspace {
         .into();
         cx.notify();
         let task = cx.background_spawn(async move {
-            let result = op.execute();
-            (op, result)
+            let mut completed = 0;
+            let result = jobs.iter().try_for_each(|op| {
+                op.execute()?;
+                completed += 1;
+                Ok::<_, std::io::Error>(())
+            });
+            (jobs, completed, result)
         });
         cx.spawn(async move |this, cx| {
-            let (operation, result) = task.await;
+            let (jobs, completed, result) = task.await;
             let _ = this.update(cx, |s, cx| {
                 s.ops.running = false;
+                if consume_cut {
+                    if completed == jobs.len() {
+                        s.ops.clipboard = None
+                    } else if let Some((paths, _)) = &mut s.ops.clipboard {
+                        paths.drain(..completed);
+                    }
+                }
+                let total = jobs.len();
+                if completed > 0 {
+                    s.finished(jobs.into_iter().take(completed), cx);
+                }
                 match result {
-                    Ok(()) => s.finished(operation, cx),
+                    Ok(()) => {
+                        if total > 1 {
+                            s.ops.status = format!("{completed} items completed")
+                        }
+                    }
                     Err(e) => {
                         s.ops.failed = true;
                         s.ops.status = match e.kind() {
@@ -279,6 +362,10 @@ impl Workspace {
                             }
                             _ => e.to_string(),
                         };
+                        if total > 1 {
+                            s.ops.status =
+                                format!("{completed}/{total} completed. {}", s.ops.status);
+                        }
                     }
                 }
                 cx.notify()
@@ -287,62 +374,63 @@ impl Workspace {
         .detach();
     }
 
-    fn finished(&mut self, op: Operation, cx: &mut Context<Self>) {
-        let mut moved = None;
-        let mut removed = None;
-        let mut changed = Vec::new();
-        self.ops.status = match op {
-            Operation::Create { parent, .. } => {
-                changed.push(parent);
-                "Folder created"
-            }
-            Operation::Rename { source, name } => {
-                let dest = source.with_file_name(name);
-                moved = Some((source, dest));
-                "Renamed"
-            }
-            Operation::Trash(path) => {
-                removed = Some(path);
-                "Moved to Trash"
-            }
-            Operation::Paste {
-                source,
-                parent,
-                mode,
-            } => {
-                if mode == Transfer::Cut {
-                    let dest = parent.join(source.file_name().unwrap());
-                    moved = Some((source, dest));
-                    self.ops.clipboard = None;
-                    "Moved"
-                } else {
-                    changed.push(parent);
-                    "Copied"
+    // Apply only committed changes and reload each affected tab once per batch.
+    fn finished(&mut self, jobs: impl Iterator<Item = Operation>, cx: &mut Context<Self>) {
+        use std::collections::{HashMap, HashSet};
+        let mut changed = HashSet::new();
+        let mut moves = HashMap::new();
+        let mut removed = HashSet::new();
+        for job in jobs {
+            self.ops.status = match job {
+                Operation::Create { parent, .. } => {
+                    changed.insert(parent);
+                    "Folder created"
+                }
+                Operation::Rename { source, name } => {
+                    let to = source.with_file_name(name);
+                    changed.insert(to.parent().unwrap().to_owned());
+                    moves.insert(source, to);
+                    "Renamed"
+                }
+                Operation::Trash(path) => {
+                    changed.insert(path.parent().unwrap().to_owned());
+                    removed.insert(path);
+                    "Moved to Trash"
+                }
+                Operation::Paste {
+                    source,
+                    parent,
+                    mode,
+                } => {
+                    changed.insert(parent.clone());
+                    if mode == Transfer::Cut {
+                        changed.insert(source.parent().unwrap().to_owned());
+                        let to = parent.join(source.file_name().unwrap());
+                        moves.insert(source, to);
+                        "Moved"
+                    } else {
+                        "Copied"
+                    }
                 }
             }
+            .into();
         }
-        .into();
-        if let Some((from, to)) = &moved {
-            changed.push(from.parent().unwrap().to_owned());
-            changed.push(to.parent().unwrap().to_owned());
-            if let Some((path, _)) = &mut self.ops.clipboard
-                && let Ok(rest) = path.strip_prefix(from)
-            {
-                *path = if rest.as_os_str().is_empty() {
-                    to.clone()
-                } else {
-                    to.join(rest)
-                };
-            }
-        }
-        if let Some(path) = &removed {
-            changed.push(path.parent().unwrap().to_owned());
-            if self
-                .ops
-                .clipboard
-                .as_ref()
-                .is_some_and(|(p, _)| p.starts_with(path))
-            {
+        if let Some((paths, _)) = &mut self.ops.clipboard {
+            paths.retain_mut(|path| {
+                if path.ancestors().any(|a| removed.contains(a)) {
+                    return false;
+                }
+                if let Some((from, to)) = path.ancestors().find_map(|a| moves.get_key_value(a)) {
+                    let rest = path.strip_prefix(from).unwrap();
+                    *path = if rest.as_os_str().is_empty() {
+                        to.clone()
+                    } else {
+                        to.join(rest)
+                    };
+                }
+                true
+            });
+            if paths.is_empty() {
                 self.ops.clipboard = None
             }
         }
@@ -351,12 +439,8 @@ impl Workspace {
                 for i in 0..b.tabs.len() {
                     let tab = &mut b.tabs[i];
                     let old = tab.history.current().to_owned();
-                    if let Some((from, to)) = &moved {
-                        tab.history.relocate(from, to)
-                    }
-                    if let Some(path) = &removed
-                        && old.starts_with(path)
-                    {
+                    tab.history.apply_moves(&moves);
+                    if let Some(path) = old.ancestors().find(|a| removed.contains(*a)) {
                         tab.history.visit(path.parent().unwrap().to_owned());
                     }
                     if changed.contains(&old) || old != tab.history.current() {
@@ -367,7 +451,6 @@ impl Workspace {
         }
     }
 }
-
 fn button(id: &'static str, label: &'static str, t: Palette) -> Stateful<Div> {
     div()
         .id(id)
@@ -384,8 +467,126 @@ fn button(id: &'static str, label: &'static str, t: Palette) -> Stateful<Div> {
         .child(label)
 }
 impl Workspace {
+    pub(super) fn show_menu(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.ops.running && self.ops.prompt.is_none() {
+            self.ops.menu = Some(pos);
+            cx.notify()
+        }
+    }
+
+    pub(super) fn context_menu(
+        &self,
+        window: &Window,
+        t: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let pos = self.ops.menu?;
+        let tab = self.panes[self.active].read(cx).current();
+        let count = tab.marked.len();
+        let folder = count == 1
+            && tab
+                .selected
+                .is_some_and(|i| tab.listing.entries[tab.visible[i]].folder);
+        let mut options = vec![];
+        if count == 1 {
+            options.push(("Open", "Enter", None));
+        }
+        if folder {
+            options.push(("Open in new tab", "Ctrl+Enter", None));
+        }
+        if count > 0 {
+            options.extend([
+                ("Copy", "Ctrl+C", Some(Command::Copy)),
+                ("Cut", "Ctrl+X", Some(Command::Cut)),
+            ]);
+            if count == 1 {
+                options.push(("Rename", "F2", Some(Command::Rename)));
+            }
+            options.push(("Move to Trash", "Del", Some(Command::Trash)));
+        }
+        if self.ops.clipboard.is_some() {
+            options.push(("Paste here", "Ctrl+V", Some(Command::Paste)));
+        }
+        options.push(("New folder", "Ctrl+Shift+N", Some(Command::New)));
+        if !tab.visible.is_empty() {
+            options.push(("Select all", "Ctrl+A", None));
+        }
+        options.push(("Refresh", "F5", None));
+        let size = window.viewport_size();
+        let left = pos.x.min(size.width - px(246.)).max(px(0.));
+        let top = pos
+            .y
+            .min(size.height - px(34. * options.len() as f32 + 24.))
+            .max(px(0.));
+        let mut menu = div()
+            .absolute()
+            .left(left)
+            .top(top)
+            .w(px(240.))
+            .flex()
+            .flex_col()
+            .p_1()
+            .bg(rgb(t.surface))
+            .text_color(rgb(t.text))
+            .rounded_lg()
+            .shadow_lg()
+            .border_1()
+            .border_color(rgb(t.line))
+            .occlude()
+            .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                s.ops.menu = None;
+                cx.notify()
+            }));
+        for (index, (label, hint, action)) in options.into_iter().enumerate() {
+            menu = menu.child(
+                div()
+                    .id(("menu", index))
+                    .debug_selector(|| format!("menu-{label}"))
+                    .h(px(34.))
+                    .px_3()
+                    .rounded_md()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .cursor_pointer()
+                    .hover(move |el| el.bg(rgb(t.hover)))
+                    .when(action == Some(Command::Trash), |el| {
+                        el.text_color(rgb(t.error))
+                    })
+                    .child(label)
+                    .child(div().text_xs().text_color(rgb(t.muted)).child(hint))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.ops.menu = None;
+                        cx.notify();
+                        if let Some(cmd) = action {
+                            s.command(cmd, cx);
+                            return;
+                        }
+                        s.panes[s.active].update(cx, |b, cx| {
+                            match label {
+                                "Select all" => b.current_mut().select_all(),
+                                "Refresh" => b.load(cx),
+                                "Open" => {
+                                    if let Some(i) = b.current().selected {
+                                        b.open(i, cx)
+                                    }
+                                }
+                                "Open in new tab" => {
+                                    if let Some(i) = b.current().selected {
+                                        b.open_folder_tab(i, cx)
+                                    }
+                                }
+                                _ => (),
+                            }
+                            cx.notify()
+                        });
+                    })),
+            );
+        }
+        Some(menu)
+    }
     pub(super) fn command_bar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
-        let selected = self.selected_path(cx).is_some();
+        let count = self.panes[self.active].read(cx).current().marked.len();
         let mut bar = div()
             .flex()
             .items_center()
@@ -408,7 +609,8 @@ impl Workspace {
                 && match cmd {
                     Command::New => true,
                     Command::Paste => self.ops.clipboard.is_some(),
-                    _ => selected,
+                    Command::Rename => count == 1,
+                    _ => count > 0,
                 };
             bar = bar.child(
                 button(cmd.label(), cmd.label(), t)
@@ -423,14 +625,18 @@ impl Workspace {
         let mut status = self.ops.status.clone();
         if !self.ops.running
             && !self.ops.failed
-            && let Some((path, mode)) = &self.ops.clipboard
+            && let Some((paths, mode)) = &self.ops.clipboard
         {
             if !status.is_empty() {
                 status.push_str("  ·  ")
             }
             status.push_str(&format!(
                 "{mode:?}  {}",
-                path.file_name().unwrap().to_string_lossy()
+                if paths.len() == 1 {
+                    paths[0].file_name().unwrap().to_string_lossy().into_owned()
+                } else {
+                    format!("{} items", paths.len())
+                }
             ));
         }
         bar.child(
@@ -479,7 +685,15 @@ impl Workspace {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(p.text.clone()),
                 )
-                .child("The selected item and any contents will move to the system Trash.");
+                .children(p.trash_paths.iter().skip(1).take(3).map(|path| {
+                    div()
+                        .truncate()
+                        .child(path.file_name().unwrap().to_string_lossy().into_owned())
+                }))
+                .when(p.trash_paths.len() > 4, |el| {
+                    el.child(format!("… and {} more", p.trash_paths.len() - 4))
+                })
+                .child("The selection and any contents will move to the system Trash.");
         } else {
             let range = p.selection.clone();
             card = card
@@ -551,7 +765,124 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::Workspace;
-    use gpui::{Modifiers, TestAppContext};
+    use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
+
+    fn fixture() -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("out")).unwrap();
+        for name in ["a", "b", "c"] {
+            fs::write(tmp.path().join(name), name).unwrap();
+        }
+        tmp
+    }
+
+    #[gpui::test]
+    fn selection_and_context_actions(cx: &mut TestAppContext) {
+        let tmp = fixture();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        let a = cx.debug_bounds("row-1").unwrap().center();
+        let c = cx.debug_bounds("row-3").unwrap().center();
+        cx.simulate_click(a, Modifiers::none());
+        cx.simulate_click(
+            c,
+            Modifiers {
+                shift: true,
+                ..Modifiers::none()
+            },
+        );
+        ws.read_with(cx, |s, cx| {
+            assert_eq!(s.panes[s.active].read(cx).current().marked.len(), 3)
+        });
+        let b = cx.debug_bounds("row-2").unwrap().center();
+        cx.simulate_click(
+            b,
+            Modifiers {
+                control: true,
+                ..Modifiers::none()
+            },
+        );
+        cx.simulate_mouse_down(a, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(a, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("menu-Rename").is_none());
+        let pos = cx.debug_bounds("menu-Copy").unwrap().center();
+        cx.simulate_click(pos, Modifiers::none());
+        cx.run_until_parked();
+        ws.read_with(cx, |s, _| {
+            assert_eq!(
+                s.ops.clipboard.as_ref().unwrap().0,
+                [tmp.path().join("a"), tmp.path().join("c")]
+            )
+        });
+        cx.simulate_keystrokes("ctrl-a delete");
+        ws.read_with(cx, |s, _| {
+            assert_eq!(s.ops.prompt.as_ref().unwrap().trash_paths.len(), 4)
+        });
+        cx.simulate_keystrokes("escape");
+    }
+
+    #[gpui::test]
+    fn partial_cut_retains_remaining_paths(cx: &mut TestAppContext) {
+        let tmp = fixture();
+        fs::write(tmp.path().join("out/b"), "existing").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down down shift-down shift-down ctrl-x");
+        let pos = cx.debug_bounds("row-0").unwrap().center();
+        cx.simulate_click(pos, Modifiers::none());
+        cx.simulate_keystrokes("enter ctrl-v");
+        cx.run_until_parked();
+        assert!(tmp.path().join("out/a").exists());
+        assert!(!tmp.path().join("a").exists());
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("out/b")).unwrap(),
+            "existing"
+        );
+        ws.read_with(cx, |s, _| {
+            assert_eq!(
+                s.ops.clipboard.as_ref().unwrap().0,
+                [tmp.path().join("b"), tmp.path().join("c")]
+            )
+        });
+    }
+
+    #[gpui::test]
+    fn drag_selection_to_folder(cx: &mut TestAppContext) {
+        let tmp = fixture();
+        let (_ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        let src = cx.debug_bounds("row-1").unwrap().center();
+        let dst = cx.debug_bounds("row-0").unwrap().center();
+        cx.simulate_click(src, Modifiers::none());
+        cx.simulate_keystrokes("shift-down");
+        let left = MouseButton::Left;
+        cx.simulate_mouse_down(src, left, Modifiers::none());
+        cx.simulate_mouse_move(point(src.x + px(12.), src.y), left, Modifiers::none());
+        cx.simulate_mouse_move(dst, left, Modifiers::none());
+        cx.simulate_mouse_up(dst, left, Modifiers::none());
+        cx.run_until_parked();
+        for name in ["a", "b"] {
+            assert!(tmp.path().join(name).exists());
+            assert!(tmp.path().join("out").join(name).exists());
+        }
+        assert!(!tmp.path().join("out/c").exists());
+
+        // Starting a drag outside the selection transfers only that row.
+        let c = cx.debug_bounds("row-3").unwrap().center();
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::none()
+        };
+        cx.simulate_mouse_down(c, left, Modifiers::none());
+        cx.simulate_mouse_move(point(c.x + px(12.), c.y), left, Modifiers::none());
+        cx.simulate_mouse_move(dst, left, shift);
+        cx.simulate_mouse_up(dst, left, shift);
+        cx.run_until_parked();
+        assert!(!tmp.path().join("c").exists());
+        assert!(tmp.path().join("out/c").exists());
+        assert!(tmp.path().join("a").exists());
+    }
     use std::fs;
 
     #[gpui::test]

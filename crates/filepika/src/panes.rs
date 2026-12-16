@@ -5,6 +5,12 @@ pub(super) enum PaneEvent {
     Toggle,
     Switch,
     OpenOther(PathBuf),
+    Menu(Point<Pixels>),
+    DropFiles {
+        paths: Vec<PathBuf>,
+        destination: PathBuf,
+        moving: bool,
+    },
 }
 impl EventEmitter<PaneEvent> for Browser {}
 
@@ -68,6 +74,17 @@ impl Workspace {
             return;
         };
         match event {
+            PaneEvent::Menu(pos) => {
+                self.focus_pane(index, window, cx);
+                self.show_menu(*pos, cx);
+            }
+            PaneEvent::DropFiles {
+                paths,
+                destination,
+                moving,
+            } => {
+                self.drop_files(paths, destination, *moving, cx);
+            }
             PaneEvent::Switch if self.split => self.focus_pane(1 - index, window, cx),
             PaneEvent::Switch => (),
             PaneEvent::Toggle | PaneEvent::OpenOther(_) => {
@@ -157,7 +174,7 @@ impl Workspace {
     }
 }
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.panes[self.active].read(cx).theme.palette();
         div()
             .relative()
@@ -170,6 +187,9 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(Self::operation_keys))
             .child(self.command_bar(palette, cx))
             .child(self.content(cx))
+            .when_some(self.context_menu(window, palette, cx), |el, menu| {
+                el.child(menu)
+            })
             .when_some(self.dialog(palette, cx), |root, dialog| root.child(dialog))
     }
 }
@@ -225,14 +245,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn shift_click_opens_the_folder_in_the_opposite_pane(cx: &mut TestAppContext) {
+    fn alt_click_opens_the_folder_in_the_opposite_pane(cx: &mut TestAppContext) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let (workspace, cx) = cx.add_window_view(|w, cx| Workspace::new(root.clone(), w, cx));
         let row = cx.debug_bounds("row-0").unwrap().center();
         cx.simulate_click(
             row,
             Modifiers {
-                shift: true,
+                alt: true,
                 ..Modifiers::none()
             },
         );

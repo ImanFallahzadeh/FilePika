@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 pub(super) struct Tab {
     pub id: usize,
@@ -6,6 +7,8 @@ pub(super) struct Tab {
     pub listing: Listing,
     pub visible: Vec<usize>,
     pub selected: Option<usize>,
+    pub marked: BTreeSet<usize>,
+    anchor: Option<usize>,
     pub scroll: UniformListScrollHandle,
     pub query: String,
     pub hidden: bool,
@@ -21,6 +24,8 @@ impl Tab {
             listing: Listing::default(),
             visible: vec![],
             selected: None,
+            marked: BTreeSet::new(),
+            anchor: None,
             scroll: UniformListScrollHandle::new(),
             query: String::new(),
             hidden: false,
@@ -33,8 +38,46 @@ impl Tab {
         if !self.busy {
             self.visible = self.listing.visible(&self.query, self.hidden);
         }
-        self.selected = None;
+        self.clear_selection();
         self.scroll = UniformListScrollHandle::new();
+    }
+    pub fn clear_selection(&mut self) {
+        self.selected = None;
+        self.anchor = None;
+        self.marked.clear();
+    }
+    pub fn select(&mut self, i: usize, toggle: bool, extend: bool) {
+        if i >= self.visible.len() {
+            return;
+        }
+        if !toggle {
+            self.marked.clear();
+        }
+        if extend {
+            let start = *self.anchor.get_or_insert(self.selected.unwrap_or(i));
+            self.marked.extend(start.min(i)..=start.max(i));
+        } else {
+            self.anchor = Some(i);
+            if !self.marked.insert(i) {
+                self.marked.remove(&i);
+            }
+        }
+        self.selected = if self.marked.contains(&i) {
+            Some(i)
+        } else {
+            self.marked.last().copied()
+        };
+    }
+    pub fn select_all(&mut self) {
+        self.marked = (0..self.visible.len()).collect();
+        self.selected = self.marked.last().copied();
+        self.anchor = self.marked.first().copied();
+    }
+    pub fn selected_paths(&self) -> Vec<PathBuf> {
+        self.marked
+            .iter()
+            .map(|&i| self.listing.entries[self.visible[i]].path.clone())
+            .collect()
     }
 }
 impl Browser {
@@ -150,7 +193,9 @@ mod tests {
     fn tab_buttons_and_background_close(cx: &mut TestAppContext) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
-        click(cx, "row-0", true);
+        let pos = cx.debug_bounds("row-0").unwrap().center();
+        cx.simulate_mouse_down(pos, gpui::MouseButton::Middle, Modifiers::none());
+        cx.simulate_mouse_up(pos, gpui::MouseButton::Middle, Modifiers::none());
         assert_eq!(
             app.read_with(cx, |s, _| s.current().history.current().to_owned()),
             root.join("src")

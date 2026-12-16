@@ -95,9 +95,13 @@ impl History {
         self.paths.push(path);
         self.index += 1;
     }
-    pub fn relocate(&mut self, from: &Path, to: &Path) {
+    pub fn apply_moves(&mut self, moves: &std::collections::HashMap<PathBuf, PathBuf>) {
+        if moves.is_empty() {
+            return;
+        }
         for path in &mut self.paths {
-            if let Ok(rest) = path.strip_prefix(from) {
+            if let Some((from, to)) = path.ancestors().find_map(|p| moves.get_key_value(p)) {
+                let rest = path.strip_prefix(from).unwrap();
                 *path = if rest.as_os_str().is_empty() {
                     to.to_owned()
                 } else {
