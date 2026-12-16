@@ -319,6 +319,8 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 #[cfg(target_os = "linux")]
                 icon: Some(std::sync::Arc::new(app_icon())),
+                #[cfg(target_os = "linux")]
+                app_id: Some("space.filepika.FilePika".into()),
                 window_min_size: Some(size(px(720.), px(460.))),
                 ..Default::default()
             },

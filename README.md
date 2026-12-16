@@ -48,6 +48,14 @@ cargo run --locked -p filepika -- ./crates
 
 **Try it in the project folder.** Type `core` to narrow the list to `filepika-core`. Press <kbd>Enter</kbd> to open it, then <kbd>Alt</kbd> + <kbd>←</kbd> to return to `crates`.
 
+### Native desktop icons
+
+Build on the target OS from the repository root with `cargo build --release --locked -p filepika`. Windows embeds the Shih Tzu icon in the executable.
+
+**macOS** — Run `sh packaging/package.sh macos`, then `open target/release/FilePika.app`. The locally signed bundle includes the Finder and Dock icon. Launch the bundle to see it.
+
+**Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
+
 ## Grid and preview
 
 Click **Grid** or press <kbd>Ctrl</kbd> + <kbd>G</kbd> to switch between list and grid. Use the arrow keys to move between tiles and hold Shift to extend the selection. Both layouts support drag and drop, right-click actions and image thumbnails.

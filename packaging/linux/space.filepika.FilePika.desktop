@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FilePika
+GenericName=File Manager
+Comment=Browse and organize local files
+Exec=filepika
+Icon=space.filepika.FilePika
+StartupWMClass=space.filepika.FilePika
+Terminal=false
+Categories=System;FileTools;FileManager;
+Keywords=files;folders;browser;
