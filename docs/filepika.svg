@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 520" width="1200" height="520">
+  <title>FilePika — illustrated dark theme with the Design folder selected</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1"><stop stop-color="#ffe8c9"/><stop offset="1" stop-color="#ff9252"/></linearGradient>
+    <clipPath id="edge"><rect width="1200" height="520" rx="24"/></clipPath>
+    <path id="folder" d="M1 5V3Q1 1 3 1H8L11 4H17Q19 4 19 6V16Q19 18 17 18H3Q1 18 1 16ZM1 8H19" fill="none" stroke-width="1.7"/>
+    <path id="file" d="M4 1H12L17 6V19H4ZM12 1V6H17M7 10H14M7 14H12" fill="none" stroke-width="1.6"/>
+    <path id="code" d="M6 5L1 10L6 15M14 5L19 10L14 15M12 2L8 18" fill="none" stroke-width="1.7"/>
+  </defs>
+  <g clip-path="url(#edge)" font-family="Segoe UI,Arial,sans-serif" font-size="16" fill="#222024">
+    <rect width="1200" height="520" fill="url(#sky)"/>
+    <circle cx="349" cy="341" r="114" fill="#fff1cc"/>
+    <path fill="#ee8750" d="M0 330L94 288L202 359L305 308L430 383L702 312V520H0Z"/>
+    <path fill="#c45836" d="M0 396L123 334L280 422L382 353L571 441L1200 370V520H0Z"/>
+    <path fill="#753b32" d="M0 422L148 391L268 447L489 385L788 470L1200 454V520H0Z"/>
+    <path fill="#30272b" d="M0 495L99 461L178 472L301 437L486 476L760 469L1200 482V520H0Z"/>
+    <g transform="translate(51 72)">
+      <rect width="55" height="55" rx="15" fill="#252128"/>
+      <use xlink:href="#folder" transform="translate(12 12) scale(1.55)" stroke="#ffad70"/>
+      <text y="143" font-size="81" letter-spacing="-4" font-weight="700">FilePika</text>
+      <text y="189" font-size="24" font-weight="500">A desktop file browser</text>
+      <text y="221" font-size="24" font-weight="500">built with Rust and GPUI.</text>
+    </g>
+    <rect x="436" y="49" width="720" height="448" rx="18" fill="#2b1820" opacity=".19"/>
+    <rect x="436" y="34" width="720" height="448" rx="18" fill="#191b20"/>
+    <path fill="#131519" d="M454 34H610V482H454Q436 482 436 464V52Q436 34 454 34Z"/>
+    <path d="M610 34V482M610 88H1156M610 438H1156" stroke="#30333b"/>
+    <g fill="#f3f3f5">
+    <use xlink:href="#folder" x="460" y="52" stroke="#ff9c60"/>
+    <text x="490" y="68" font-weight="700" font-size="20">FilePika</text>
+    <text x="461" y="117" fill="#abaeba" font-size="13" letter-spacing="1">PLACES</text>
+    <g fill="#d7d8dc" font-size="16">
+      <text x="461" y="151">Home</text>
+      <text x="461" y="184">Desktop</text>
+      <text x="461" y="217">Documents</text>
+      <text x="461" y="250">Downloads</text>
+      <text x="461" y="283">Pictures</text>
+      <text x="461" y="316">Music</text>
+      <text x="461" y="349">Videos</text>
+      <text x="461" y="382">Root</text>
+    </g>
+    <text x="461" y="453" fill="#ff9c60">Light mode</text>
+    <path d="M646 55L640 61L646 67M673 55L679 61L673 67M702 68V54M695 61L702 54L709 61" stroke="#abaeba" stroke-width="2" fill="none"/>
+    <text x="736" y="67" fill="#abaeba">Home　›　Documents　›　<tspan fill="#f3f3f5">Studio</tspan></text>
+    <text x="640" y="124" font-size="23" font-weight="700">Studio</text>
+    <rect x="886" y="98" width="246" height="35" rx="8" fill="#292d34"/>
+    <circle cx="905" cy="114" r="6" stroke="#abaeba" fill="none" stroke-width="1.6"/>
+    <path d="M909 118L915 124" stroke="#abaeba" stroke-width="1.6"/>
+    <text x="924" y="121" fill="#abaeba" font-size="15">Type to filter</text>
+    <rect x="629" y="186" width="506" height="37" rx="7" fill="#432e24"/>
+    <g transform="translate(0 172)"><use xlink:href="#folder" x="644" y="-15" stroke="#ff9c60"/><text x="674">Assets</text><text x="934" fill="#abaeba">Folder</text><text x="1120" text-anchor="end" fill="#abaeba"></text></g>
+    <g transform="translate(0 211)"><use xlink:href="#folder" x="644" y="-15" stroke="#ff9c60"/><text x="674">Design</text><text x="934" fill="#abaeba">Folder</text><text x="1120" text-anchor="end" fill="#abaeba"></text></g>
+    <g transform="translate(0 250)"><use xlink:href="#folder" x="644" y="-15" stroke="#ff9c60"/><text x="674">Notes</text><text x="934" fill="#abaeba">Folder</text><text x="1120" text-anchor="end" fill="#abaeba"></text></g>
+    <g transform="translate(0 289)"><use xlink:href="#file" x="644" y="-15" stroke="#89b7ff"/><text x="674">brief.md</text><text x="934" fill="#abaeba">MD</text><text x="1120" text-anchor="end" fill="#abaeba">1.5 KiB</text></g>
+    <g transform="translate(0 328)"><use xlink:href="#code" x="644" y="-15" stroke="#6bd6bc"/><text x="674">index.html</text><text x="934" fill="#abaeba">HTML</text><text x="1120" text-anchor="end" fill="#abaeba">4.2 KiB</text></g>
+    <g transform="translate(0 367)"><use xlink:href="#file" x="644" y="-15" stroke="#c2a4ff"/><text x="674">logo.svg</text><text x="934" fill="#abaeba">SVG</text><text x="1120" text-anchor="end" fill="#abaeba">972 B</text></g>
+    <g transform="translate(0 406)"><use xlink:href="#code" x="644" y="-15" stroke="#6bd6bc"/><text x="674">theme.css</text><text x="934" fill="#abaeba">CSS</text><text x="1120" text-anchor="end" fill="#abaeba">3.4 KiB</text></g>
+    <g fill="#abaeba" font-size="14"><text x="642" y="465">/home/pika/Documents/Studio</text><text x="1120" y="465" text-anchor="end">7 items</text></g>
+    </g>
+  </g>
+</svg>
