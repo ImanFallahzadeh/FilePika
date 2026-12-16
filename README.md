@@ -21,6 +21,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | --- | --- |
 | **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
+| **Preview files** | Toggle Grid with Ctrl+G and open Preview with Alt+P. Each tab remembers both settings. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
@@ -34,7 +35,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch feature/undo-redo-transfer-progress https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/preview-thumbnails-grid https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -46,6 +47,16 @@ cargo run --locked -p filepika -- ./crates
 ```
 
 **Try it in the project folder.** Type `core` to narrow the list to `filepika-core`. Press <kbd>Enter</kbd> to open it, then <kbd>Alt</kbd> + <kbd>←</kbd> to return to `crates`.
+
+## Grid and preview
+
+Click **Grid** or press <kbd>Ctrl</kbd> + <kbd>G</kbd> to switch between list and grid. Use the arrow keys to move between tiles and hold Shift to extend the selection. Both layouts support drag and drop, right-click actions and image thumbnails.
+
+Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selection. The panel appears on the right in wide panes and below the files in narrow panes. Select multiple items to see file and folder counts and the combined size of selected files, excluding folder contents.
+
+- **Images** display a still preview and dimensions for PNG, JPEG, GIF, WebP and BMP. Files over 64 MiB and images that exceed decoding limits fall back to an icon and file details.
+- **Text and source code** show the first 8 KiB of UTF-8 text. Binary files and unsupported formats show file details.
+- **Refresh** with F5 after editing files in another app. Thumbnails are generated in the background and cached in memory.
 
 ## File operations
 

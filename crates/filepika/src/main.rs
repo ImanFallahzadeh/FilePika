@@ -8,9 +8,11 @@ mod tabs;
 use panes::{PaneEvent, Workspace};
 mod theme;
 use tabs::Tab;
+mod preview;
 mod view;
 struct Browser {
     split: bool,
+    media: preview::Cache,
     focus: FocusHandle,
     theme: theme::Theme,
     places: Vec<(&'static str, PathBuf)>,
@@ -38,6 +40,7 @@ impl Browser {
         .collect();
         let mut app = Self {
             split: false,
+            media: Default::default(),
             focus,
             theme: theme::Theme::load(),
             places,
@@ -157,6 +160,17 @@ impl Browser {
         })
         .detach();
     }
+    fn toggle_grid(&mut self, cx: &mut Context<Self>) {
+        let tab = self.current_mut();
+        tab.grid = !tab.grid;
+        tab.scroll = UniformListScrollHandle::new();
+        tab.columns = 0;
+        cx.notify()
+    }
+    fn toggle_preview(&mut self, cx: &mut Context<Self>) {
+        self.current_mut().preview = !self.current().preview;
+        cx.notify()
+    }
     fn keys(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
         if k.modifiers.alt {
@@ -170,6 +184,7 @@ impl Browser {
                         cx.emit(PaneEvent::OpenOther(entry.path.clone()));
                     }
                 }
+                "p" => self.toggle_preview(cx),
                 "left" => self.step(-1, cx),
                 "right" => self.step(1, cx),
                 "up" => self.up(cx),
@@ -208,6 +223,7 @@ impl Browser {
                     );
                 }
                 "l" if k.modifiers.shift => self.toggle_theme(cx),
+                "g" => self.toggle_grid(cx),
                 "o" => self.choose(cx),
                 "r" => self.load(cx),
                 "h" => {
@@ -240,18 +256,27 @@ impl Browser {
                 self.current_mut().query.clear();
                 self.filter(cx)
             }
-            "up" | "down" if !self.current().visible.is_empty() => {
+            "up" | "down" | "left" | "right"
+                if !self.current().visible.is_empty()
+                    && (self.current().grid || matches!(k.key.as_str(), "up" | "down")) =>
+            {
+                let columns = self.current().columns.max(1);
+                let stride = if matches!(k.key.as_str(), "left" | "right") {
+                    1
+                } else {
+                    columns
+                };
                 let i = self.current().selected.map_or(0, |i| {
-                    if k.key == "up" {
-                        i.saturating_sub(1)
+                    if matches!(k.key.as_str(), "left" | "up") {
+                        i.saturating_sub(stride)
                     } else {
-                        (i + 1).min(self.current().visible.len() - 1)
+                        (i + stride).min(self.current().visible.len() - 1)
                     }
                 });
                 self.current_mut().select(i, false, k.modifiers.shift);
                 self.current()
                     .scroll
-                    .scroll_to_item(i, ScrollStrategy::Nearest);
+                    .scroll_to_item(i / columns, ScrollStrategy::Nearest);
                 cx.notify();
             }
             _ => {

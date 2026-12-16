@@ -349,7 +349,123 @@ impl Browser {
         )
     }
 
-    fn item(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn preview_panel(&mut self, side: bool, cx: &mut Context<Self>) -> Div {
+        use preview::Content;
+        let t = self.theme.palette();
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .bg(rgb(t.rail))
+            .rounded_lg()
+            .mx_2()
+            .p_3()
+            .gap_2()
+            .overflow_hidden()
+            .when(side, |el| el.w(px(296.)).h_full())
+            .when(!side, |el| el.h(relative(0.43)))
+            .child(
+                row()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.muted))
+                            .child("Preview"),
+                    )
+                    .child(
+                        control(t, "close-preview")
+                            .h(px(24.))
+                            .px_1()
+                            .child(icon("M6 6L18 18M6 18L18 6", t.muted))
+                            .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx))),
+                    ),
+            );
+        let tab = self.current();
+        if tab.marked.len() > 1 {
+            let mut folders = 0;
+            let mut size = 0u64;
+            for &i in &tab.marked {
+                let e = &tab.listing.entries[tab.visible[i]];
+                folders += usize::from(e.folder);
+                size = size.saturating_add(e.size.unwrap_or_default());
+            }
+            return panel.child(format!("{} selected", tab.marked.len())).child(
+                div().text_xs().text_color(rgb(t.muted)).child(format!(
+                    "{} files · {folders} folders · {} in files",
+                    tab.marked.len() - folders,
+                    bytes(size)
+                )),
+            );
+        }
+        let Some(i) = tab.selected else {
+            return panel.child(
+                div()
+                    .text_color(rgb(t.muted))
+                    .child("Select a file to preview it."),
+            );
+        };
+        let content = self.content(i, true, cx);
+        let tab = self.current();
+        let e = &tab.listing.entries[tab.visible[i]];
+        let kind = if e.folder {
+            "Folder".to_string()
+        } else {
+            e.path
+                .extension()
+                .map(|s| s.to_string_lossy().to_uppercase())
+                .unwrap_or_else(|| "File".into())
+        };
+        let mut meta = kind;
+        if let Some(n) = e.size {
+            meta.push_str(&format!("  ·  {}", bytes(n)));
+        }
+        let mut body = div()
+            .id(("preview-body", tab.visible[i]))
+            .debug_selector(|| "preview-body".into())
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .text_sm();
+        body = match content {
+            Some(Content::Picture(image, w, h)) => {
+                meta.push_str(&format!("  ·  {w} × {h}"));
+                body.child(img(image).size_full().object_fit(ObjectFit::Contain))
+            }
+            Some(Content::Text(text, cut)) => {
+                if cut {
+                    meta.push_str("  ·  First 8 KiB");
+                }
+                body.child(div().text_xs().child(if text.is_empty() {
+                    "Empty file".to_string()
+                } else {
+                    text.to_string()
+                }))
+            }
+            Some(Content::Unavailable) => {
+                body.child(div().text_color(rgb(t.muted)).child(if e.folder {
+                    "Folder"
+                } else {
+                    "Preview unavailable"
+                }))
+            }
+            None => body.child("Loading…"),
+        };
+        panel = panel
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(e.name.clone()),
+            )
+            .child(div().text_xs().text_color(rgb(t.muted)).child(meta));
+        panel.child(body)
+    }
+
+    fn item(&mut self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let thumbnail = self.content(i, false, cx);
+        let grid = self.current().grid;
         let t = self.theme.palette();
         let item = &self.current().listing.entries[self.current().visible[i]];
         let kind = if item.folder {
@@ -373,25 +489,55 @@ impl Browser {
         let selected = self.current().marked.contains(&i);
         let source = cx.entity();
         let destination = item.path.clone();
+        let visual = match thumbnail {
+            Some(preview::Content::Picture(image, ..)) => img(image)
+                .w(px(if grid { 106. } else { 30. }))
+                .h(px(if grid { 78. } else { 30. }))
+                .object_fit(ObjectFit::Contain)
+                .rounded_md()
+                .flex_shrink_0()
+                .into_any_element(),
+            _ => icon(shape, color)
+                .size(px(if grid { 46. } else { 20. }))
+                .into_any_element(),
+        };
+        let name = div()
+            .min_w_0()
+            .truncate()
+            .when(item.hidden, |el| el.text_color(rgb(t.muted)))
+            .child(item.name.clone());
         row()
             .id(("entry", i))
             .debug_selector(|| format!("row-{i}"))
-            .w_full()
-            .h(px(42.))
-            .px_3()
             .rounded_md()
+            .when(grid, |el| {
+                el.flex_col()
+                    .justify_center()
+                    .gap_1()
+                    .px_2()
+                    .h(px(128.))
+                    .w(relative(1. / self.current().columns as f32))
+                    .border_1()
+                    .border_color(rgb(if selected { t.accent } else { t.canvas }))
+            })
+            .when(!grid, |el| el.w_full().h(px(42.)).px_3())
             .when(selected, |el| el.bg(rgb(t.active)))
             .when(!selected, |el| el.hover(|el| el.bg(rgb(t.hover))))
-            .child(icon(shape, color).size(px(20.)))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .when(item.hidden, |el| el.text_color(rgb(t.muted)))
-                    .child(item.name.clone()),
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .when(grid, |el| el.h(px(80.)).w_full().overflow_hidden())
+                    .when(!grid, |el| el.w(px(30.)))
+                    .child(visual),
             )
-            .when(!self.split, |el| {
+            .child(
+                name.when(grid, |el| el.w_full().text_center().text_xs())
+                    .when(!grid, |el| el.flex_1()),
+            )
+            .when(!grid && !self.split && !self.current().preview, |el| {
                 el.child(
                     div()
                         .w(px(90.))
@@ -401,13 +547,15 @@ impl Browser {
                         .child(kind),
                 )
             })
-            .child(
-                div()
-                    .w(px(92.))
-                    .text_right()
-                    .text_color(rgb(t.muted))
-                    .child(item.size.map(bytes).unwrap_or_default()),
-            )
+            .when(!grid, |el| {
+                el.child(
+                    div()
+                        .w(px(92.))
+                        .text_right()
+                        .text_color(rgb(t.muted))
+                        .child(item.size.map(bytes).unwrap_or_default()),
+                )
+            })
             .on_drag(FileDrag(Default::default()), move |drag, offset, _, cx| {
                 let paths = source.update(cx, |s, cx| {
                     if !s.current().marked.contains(&i) {
@@ -509,6 +657,33 @@ impl FileDrag {
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme.palette();
+        let grid = self.current().grid;
+        let preview = self.current().preview;
+        let pane_width = if self.split {
+            window.viewport_size().width / 2.
+        } else {
+            window.viewport_size().width - px(196.)
+        };
+        let side = pane_width >= px(680.);
+        let available = pane_width - px(if preview && side { 344. } else { 32. });
+        let columns = if grid {
+            ((available / px(134.)) as usize).max(1)
+        } else {
+            1
+        };
+        if self.current().columns != columns {
+            let tab = self.current_mut();
+            tab.columns = columns;
+            tab.scroll = UniformListScrollHandle::new();
+            if let Some(i) = tab.selected {
+                tab.scroll
+                    .scroll_to_item(i / columns, ScrollStrategy::Nearest);
+            }
+        }
+        // Keep at least one viewport cached, even on a large display.
+        self.media.thumb_limit = columns
+            * ((window.viewport_size().height / px(if grid { 132. } else { 42. })) as usize + 6);
+        let panel = preview.then(|| self.preview_panel(side, cx));
         let path = self.current().history.current();
         let title = path
             .file_name()
@@ -596,6 +771,33 @@ impl Render for Browser {
             })
             .child(filter)
             .child(
+                control(t, "grid-toggle")
+                    .px_2()
+                    .child(icon(
+                        if grid {
+                            "M4 6H20M4 12H20M4 18H20"
+                        } else {
+                            "M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"
+                        },
+                        t.text,
+                    ))
+                    .when(wide, |el| {
+                        el.text_xs().child(if grid { "List" } else { "Grid" })
+                    })
+                    .on_click(cx.listener(|s, _, _, cx| s.toggle_grid(cx))),
+            )
+            .child(
+                control(t, "preview-toggle")
+                    .px_2()
+                    .when(preview, |el| el.bg(rgb(t.active)))
+                    .child(icon(
+                        "M3 4H21V20H3ZM14 4V20",
+                        if preview { t.accent } else { t.text },
+                    ))
+                    .when(wide, |el| el.text_xs().child("Preview"))
+                    .on_click(cx.listener(|s, _, _, cx| s.toggle_preview(cx))),
+            )
+            .child(
                 control(t, "hidden")
                     .px_2()
                     .text_xs()
@@ -637,19 +839,24 @@ impl Render for Browser {
             .px_3()
             .flex()
             .flex_col()
-            .child(
-                row()
-                    .h(px(32.))
-                    .flex_shrink_0()
-                    .px_3()
-                    .rounded_md()
-                    .bg(rgb(t.surface))
-                    .text_xs()
-                    .text_color(rgb(t.muted))
-                    .child(div().flex_1().child("Name"))
-                    .when(!self.split, |el| el.child(div().w(px(90.)).child("Type")))
-                    .child(div().w(px(92.)).text_right().child("Size")),
-            )
+            .min_w_0()
+            .when(!grid, |el| {
+                el.child(
+                    row()
+                        .h(px(32.))
+                        .flex_shrink_0()
+                        .px_3()
+                        .rounded_md()
+                        .bg(rgb(t.surface))
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .child(div().flex_1().child("Name"))
+                        .when(!self.split && !preview, |el| {
+                            el.child(div().w(px(90.)).child("Type"))
+                        })
+                        .child(div().w(px(92.)).text_right().child("Size")),
+                )
+            })
             .when_some(self.current().error.clone(), |el, e| {
                 el.child(div().px_3().py_2().text_color(rgb(t.error)).child(e))
             })
@@ -666,9 +873,26 @@ impl Render for Browser {
                 el.child(
                     uniform_list(
                         ("files", self.current().id),
-                        total,
-                        cx.processor(|s, range: Range<usize>, _, cx| {
-                            range.map(|i| s.item(i, cx)).collect()
+                        total.div_ceil(columns),
+                        cx.processor(move |s, range: Range<usize>, _, cx| {
+                            range
+                                .map(|r| {
+                                    if grid {
+                                        let first = r * columns;
+                                        div()
+                                            .flex()
+                                            .w_full()
+                                            .h(px(132.))
+                                            .children(
+                                                (first..(first + columns).min(total))
+                                                    .map(|i| s.item(i, cx)),
+                                            )
+                                            .into_any_element()
+                                    } else {
+                                        s.item(r, cx).into_any_element()
+                                    }
+                                })
+                                .collect()
                         }),
                     )
                     .track_scroll(&self.current().scroll)
@@ -719,7 +943,16 @@ impl Render for Browser {
                     .child(self.tab_bar(t, window, cx))
                     .child(self.toolbar(t, cx))
                     .child(header)
-                    .child(table)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .when(!side, |el| el.flex_col())
+                            .child(table)
+                            .when_some(panel, |el, p| el.child(p)),
+                    )
                     .child(footer),
             )
     }
@@ -795,7 +1028,11 @@ mod input_tests {
     #[gpui::test]
     fn controls_survive_theme_change(cx: &mut TestAppContext) {
         use super::Theme;
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_owned();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/view.rs"), "").unwrap();
+        std::fs::write(root.join("src/other.rs"), "").unwrap();
         let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.join("src"), w, cx));
         let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
             let pos = cx
