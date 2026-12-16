@@ -1,5 +1,19 @@
 use super::*;
-use filepika_core::operations::{Operation, Transfer};
+use filepika_core::operations::{Control, Operation, Step, Transfer};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Direction {
+    Forward,
+    Undo,
+    Redo,
+}
+struct Active {
+    control: Arc<Control>,
+    total: usize,
+}
+type Batch = Vec<Step>;
+
 use theme::Palette;
 
 #[derive(Default)]
@@ -7,7 +21,9 @@ pub(super) struct Operations {
     clipboard: Option<(Vec<PathBuf>, Transfer)>,
     menu: Option<Point<Pixels>>,
     prompt: Option<Prompt>,
-    running: bool,
+    running: Option<Active>,
+    undo: Vec<Batch>,
+    redo: Vec<Batch>,
     status: String,
     failed: bool,
 }
@@ -140,7 +156,23 @@ impl Workspace {
         if k.modifiers.alt {
             return;
         }
-        let cmd = match (k.modifiers.control || k.modifiers.platform, k.key.as_str()) {
+        let primary = k.modifiers.control || k.modifiers.platform;
+        if k.key == "escape"
+            && let Some(active) = &self.ops.running
+        {
+            active.control.cancel();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if primary && matches!(k.key.as_str(), "z" | "y") {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.history(k.key == "y" || k.modifiers.shift, cx);
+            }
+            return;
+        }
+        let cmd = match (primary, k.key.as_str()) {
             (true, "c") => Command::Copy,
             (true, "x") => Command::Cut,
             (true, "v") => Command::Paste,
@@ -165,7 +197,7 @@ impl Workspace {
     }
 
     fn command(&mut self, cmd: Command, cx: &mut Context<Self>) {
-        if self.ops.running || self.ops.prompt.is_some() {
+        if self.ops.running.is_some() || self.ops.prompt.is_some() {
             return;
         }
         self.ops.failed = false;
@@ -302,54 +334,149 @@ impl Workspace {
             cx,
         );
     }
-    fn start(&mut self, jobs: Vec<Operation>, consume_cut: bool, cx: &mut Context<Self>) {
-        if jobs.is_empty() || self.ops.running || self.ops.prompt.is_some() {
+    fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
+        if self.ops.running.is_some() || self.ops.prompt.is_some() {
             return;
         }
+        let (stack, direction) = if redo {
+            (&mut self.ops.redo, Direction::Redo)
+        } else {
+            (&mut self.ops.undo, Direction::Undo)
+        };
+        if let Some(batch) = stack.pop() {
+            self.run(batch, false, direction, cx)
+        }
+    }
+
+    fn start(&mut self, jobs: Vec<Operation>, consume_cut: bool, cx: &mut Context<Self>) {
+        if jobs.is_empty() || self.ops.running.is_some() || self.ops.prompt.is_some() {
+            return;
+        }
+        self.run(
+            jobs.into_iter().map(Step::from).collect(),
+            consume_cut,
+            Direction::Forward,
+            cx,
+        )
+    }
+
+    fn run(
+        &mut self,
+        jobs: Batch,
+        consume_cut: bool,
+        direction: Direction,
+        cx: &mut Context<Self>,
+    ) {
         self.ops.failed = false;
         self.ops.menu = None;
-        self.ops.running = true;
-        self.ops.status = match &jobs[0] {
-            Operation::Create { .. } => "Creating folder…",
-            Operation::Rename { .. } => "Renaming…",
-            Operation::Trash(_) => "Moving to Trash…",
-            Operation::Paste {
-                mode: Transfer::Cut,
-                ..
-            } => "Moving…",
-            Operation::Paste { .. } => "Copying…",
+        let control = Arc::new(Control::default());
+        let total = jobs.len();
+        self.ops.running = Some(Active {
+            control: control.clone(),
+            total,
+        });
+        self.ops.status = match direction {
+            Direction::Undo => "Undoing",
+            Direction::Redo => "Redoing",
+            Direction::Forward => match jobs[0].operation() {
+                Operation::Create { .. } => "Creating folder",
+                Operation::Rename { .. } => "Renaming",
+                Operation::Trash(_) => "Moving to Trash",
+                Operation::Paste {
+                    mode: Transfer::Copy,
+                    ..
+                } => "Copying",
+                _ => "Moving",
+            },
         }
         .into();
         cx.notify();
+        let weak = Arc::downgrade(&control);
+        cx.spawn(async move |this, cx| {
+            while weak.strong_count() > 0 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(80))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let task = cx.background_spawn(async move {
             let mut completed = 0;
-            let result = jobs.iter().try_for_each(|op| {
-                op.execute()?;
+            let mut inverse = vec![];
+            let result = jobs.iter().try_for_each(|step| {
+                if let Some(reverse) = step.run(completed + 1, &control)? {
+                    inverse.push(reverse);
+                }
                 completed += 1;
                 Ok::<_, std::io::Error>(())
             });
-            (jobs, completed, result)
+            inverse.reverse();
+            (jobs, completed, inverse, result)
         });
         cx.spawn(async move |this, cx| {
-            let (jobs, completed, result) = task.await;
+            let (mut jobs, completed, inverse, result) = task.await;
             let _ = this.update(cx, |s, cx| {
-                s.ops.running = false;
+                s.ops.running = None;
                 if consume_cut {
-                    if completed == jobs.len() {
+                    if completed == total {
                         s.ops.clipboard = None
                     } else if let Some((paths, _)) = &mut s.ops.clipboard {
                         paths.drain(..completed);
                     }
                 }
-                let total = jobs.len();
                 if completed > 0 {
-                    s.finished(jobs.into_iter().take(completed), cx);
+                    if direction == Direction::Forward {
+                        s.ops.redo.clear();
+                        if matches!(jobs[0].operation(), Operation::Trash(_)) {
+                            s.ops.undo.clear();
+                        }
+                    }
+                    s.finished(
+                        jobs.drain(..completed).map(|step| step.operation().clone()),
+                        cx,
+                    );
+                    if direction == Direction::Redo {
+                        for output in &inverse {
+                            s.ops
+                                .redo
+                                .iter_mut()
+                                .rev()
+                                .flatten()
+                                .any(|step| step.rebind_output(output));
+                        }
+                    }
+                    if !inverse.is_empty() {
+                        let stack = if direction == Direction::Undo {
+                            &mut s.ops.redo
+                        } else {
+                            &mut s.ops.undo
+                        };
+                        if stack.len() >= 50 {
+                            stack.remove(0);
+                        }
+                        stack.push(inverse);
+                    }
+                }
+                // Failed or cancelled history items can be retried without repeating committed steps.
+                if !jobs.is_empty() {
+                    match direction {
+                        Direction::Undo => s.ops.undo.push(jobs),
+                        Direction::Redo => s.ops.redo.push(jobs),
+                        _ => (),
+                    }
                 }
                 match result {
-                    Ok(()) => {
-                        if total > 1 {
-                            s.ops.status = format!("{completed} items completed")
-                        }
+                    Ok(()) => match direction {
+                        Direction::Undo => s.ops.status = format!("Undone · {completed}"),
+                        Direction::Redo => s.ops.status = format!("Redone · {completed}"),
+                        _ if total > 1 => s.ops.status = format!("{completed} items completed"),
+                        _ => (),
+                    },
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
+                        s.ops.status = format!("Cancelled · {completed}/{total} completed");
                     }
                     Err(e) => {
                         s.ops.failed = true;
@@ -373,7 +500,6 @@ impl Workspace {
         })
         .detach();
     }
-
     // Apply only committed changes and reload each affected tab once per batch.
     fn finished(&mut self, jobs: impl Iterator<Item = Operation>, cx: &mut Context<Self>) {
         use std::collections::{HashMap, HashSet};
@@ -392,7 +518,13 @@ impl Workspace {
                     moves.insert(source, to);
                     "Renamed"
                 }
-                Operation::Trash(path) => {
+                Operation::Relocate { source, target } => {
+                    changed.insert(source.parent().unwrap().to_owned());
+                    changed.insert(target.parent().unwrap().to_owned());
+                    moves.insert(source, target);
+                    "Moved"
+                }
+                Operation::RemoveEmpty(path) | Operation::Trash(path) => {
                     changed.insert(path.parent().unwrap().to_owned());
                     removed.insert(path);
                     "Moved to Trash"
@@ -468,7 +600,7 @@ fn button(id: &'static str, label: &'static str, t: Palette) -> Stateful<Div> {
 }
 impl Workspace {
     pub(super) fn show_menu(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
-        if !self.ops.running && self.ops.prompt.is_none() {
+        if self.ops.running.is_none() && self.ops.prompt.is_none() {
             self.ops.menu = Some(pos);
             cx.notify()
         }
@@ -597,6 +729,85 @@ impl Workspace {
             .bg(rgb(t.rail))
             .border_b_1()
             .border_color(rgb(t.line));
+        if let Some(active) = &self.ops.running {
+            let p = active.control.snapshot();
+            let stopping = active.control.cancelled();
+            let detail = if p.size > 0 {
+                format!(
+                    "{} / {}  ·  {}%",
+                    view::bytes(p.bytes),
+                    view::bytes(p.size),
+                    p.bytes.saturating_mul(100) / p.size
+                )
+            } else {
+                String::new()
+            };
+            let fraction = if p.size > 0 {
+                p.bytes as f32 / p.size as f32
+            } else {
+                0.
+            };
+            let percent = (p.item.saturating_sub(1) as f32 + fraction) / active.total as f32;
+            return bar
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .text_xs()
+                                .child(format!(
+                                    "{}  {}/{}",
+                                    self.ops.status,
+                                    p.item.max(1),
+                                    active.total
+                                ))
+                                .child(div().flex_1().min_w_0().truncate().child(p.name))
+                                .child(detail),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(4.))
+                                .rounded_full()
+                                .bg(rgb(t.line))
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .rounded_full()
+                                        .bg(rgb(t.accent))
+                                        .w(relative(percent.min(1.))),
+                                ),
+                        ),
+                )
+                .child(
+                    button("Cancel", if stopping { "Stopping…" } else { "Cancel" }, t).on_click(
+                        cx.listener(|s, _, _, cx| {
+                            if let Some(active) = &s.ops.running {
+                                active.control.cancel();
+                                cx.notify();
+                            }
+                        }),
+                    ),
+                );
+        }
+        for (label, redo, enabled) in [
+            ("Undo", false, !self.ops.undo.is_empty()),
+            ("Redo", true, !self.ops.redo.is_empty()),
+        ] {
+            bar = bar.child(
+                button(label, label, t)
+                    .when(!enabled, |el| el.opacity(0.45).cursor_default())
+                    .when(enabled, |el| {
+                        el.on_click(cx.listener(move |s, _, _, cx| s.history(redo, cx)))
+                    }),
+            );
+        }
         for cmd in [
             Command::New,
             Command::Copy,
@@ -605,7 +816,7 @@ impl Workspace {
             Command::Rename,
             Command::Trash,
         ] {
-            let enabled = !self.ops.running
+            let enabled = self.ops.running.is_none()
                 && match cmd {
                     Command::New => true,
                     Command::Paste => self.ops.clipboard.is_some(),
@@ -623,7 +834,7 @@ impl Workspace {
             );
         }
         let mut status = self.ops.status.clone();
-        if !self.ops.running
+        if self.ops.running.is_none()
             && !self.ops.failed
             && let Some((paths, mode)) = &self.ops.clipboard
         {
@@ -693,7 +904,7 @@ impl Workspace {
                 .when(p.trash_paths.len() > 4, |el| {
                     el.child(format!("… and {} more", p.trash_paths.len() - 4))
                 })
-                .child("The selection and any contents will move to the system Trash.");
+                .child("The selection and its contents will move to system Trash. This clears undo and redo history. Restore items from system Trash.");
         } else {
             let range = p.selection.clone();
             card = card
@@ -774,6 +985,87 @@ mod tests {
             fs::write(tmp.path().join(name), name).unwrap();
         }
         tmp
+    }
+
+    #[gpui::test]
+    fn cancel_button_and_escape_signal_active_job(cx: &mut TestAppContext) {
+        let tmp = fixture();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        for keyboard in [false, true] {
+            let control = super::Arc::new(super::Control::default());
+            ws.update(cx, |s, cx| {
+                s.ops.running = Some(super::Active {
+                    control: control.clone(),
+                    total: 3,
+                });
+                cx.notify();
+            });
+            cx.run_until_parked();
+            if keyboard {
+                cx.simulate_keystrokes("escape");
+            } else {
+                let cancel = cx.debug_bounds("Cancel").unwrap().center();
+                cx.simulate_click(cancel, Modifiers::none());
+            }
+            assert!(control.cancelled());
+        }
+    }
+
+    #[gpui::test]
+    fn history_shortcuts_and_branching(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-shift-n a enter");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down f2 b enter");
+        cx.run_until_parked();
+        assert!(tmp.path().join("b").exists());
+        let undo = cx.debug_bounds("Undo").unwrap().center();
+        cx.simulate_click(undo, Modifiers::none());
+        cx.run_until_parked();
+        assert!(tmp.path().join("a").exists());
+        cx.simulate_keystrokes("ctrl-z");
+        cx.run_until_parked();
+        assert!(!tmp.path().join("a").exists());
+        cx.simulate_keystrokes("ctrl-y");
+        cx.run_until_parked();
+        assert!(tmp.path().join("a").exists());
+        cx.simulate_keystrokes("ctrl-shift-z");
+        cx.run_until_parked();
+        assert!(tmp.path().join("b").exists());
+        cx.simulate_keystrokes("ctrl-z");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-shift-n c enter");
+        cx.run_until_parked();
+        ws.read_with(cx, |s, _| assert!(s.ops.redo.is_empty()));
+    }
+
+    #[gpui::test]
+    fn batch_move_undo_retries_only_conflicted_items(cx: &mut TestAppContext) {
+        let tmp = fixture();
+        let (_ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down down shift-down ctrl-x up up enter ctrl-v");
+        cx.run_until_parked();
+        assert!(tmp.path().join("out/a").exists());
+        assert!(tmp.path().join("out/b").exists());
+        fs::write(tmp.path().join("a"), "existing").unwrap();
+        cx.simulate_keystrokes("ctrl-z");
+        cx.run_until_parked();
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("a")).unwrap(),
+            "existing"
+        );
+        assert!(tmp.path().join("b").exists());
+        fs::rename(tmp.path().join("a"), tmp.path().join("other")).unwrap();
+        cx.simulate_keystrokes("ctrl-z");
+        cx.run_until_parked();
+        assert_eq!(fs::read_to_string(tmp.path().join("a")).unwrap(), "a");
+        cx.simulate_keystrokes("ctrl-y");
+        cx.run_until_parked();
+        assert!(tmp.path().join("out/a").exists());
+        assert!(tmp.path().join("b").exists());
     }
 
     #[gpui::test]

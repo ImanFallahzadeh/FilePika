@@ -34,7 +34,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch feature/multi-select-drag-drop https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/undo-redo-transfer-progress https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -66,6 +66,20 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 | Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Store the selected paths in FilePika's internal clipboard. |
 | Paste | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Copy or move into the active folder. A successful cut clears the clipboard. |
 | Move to Trash | <kbd>Delete</kbd> | Confirm the selection or press Esc to cancel. |
+
+### Transfer progress and history
+
+The toolbar shows the current item, batch count and **Cancel** button. Copies also show the current filename and bytes transferred against the size of the current file or folder. Each top-level item gets an equal segment of the progress bar.
+
+| Action | Shortcut | What happens |
+| --- | --- | --- |
+| Cancel | <kbd>Esc</kbd> | Stop at the next checkpoint. FilePika discards the unfinished copy and keeps completed items. A filesystem move or Trash request already in progress can finish. |
+| Undo | <kbd>Ctrl</kbd> + <kbd>Z</kbd> | Reverse the last batch of creates, renames, copies or moves. |
+| Redo | <kbd>Ctrl</kbd> + <kbd>Y</kbd> or <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> | Repeat an undone batch. A new successful operation clears redo. |
+
+Both panes share up to 50 undo batches for the current session. Undo removes a newly created folder only while it is empty. Undoing a copy checks its contents against a SHA-256 fingerprint before sending it to system Trash. Redo requires the original source with matching contents. If a name is taken, resolve the conflict and retry the remaining items.
+
+**Direct Trash actions** clear FilePika history after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
 
 **Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the FilePika clipboard. It does not exchange files with other apps.
 
