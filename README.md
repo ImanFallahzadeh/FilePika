@@ -19,6 +19,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 
 | | |
 | --- | --- |
+| **Browse side by side** | Press F6 for two independent panes. Shift+click a folder to open it in the opposite pane. |
 | **Work across folders** | Open a folder in a new tab with Ctrl+click. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
@@ -33,7 +34,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch base https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/dual-pane https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -45,6 +46,18 @@ cargo run --locked -p filepika -- ./crates
 ```
 
 **Try it in the project folder.** Type `core` to narrow the list to `filepika-core`. Press <kbd>Enter</kbd> to open it, then <kbd>Alt</kbd> + <kbd>←</kbd> to return to `crates`.
+
+## Dual pane
+
+Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders side by side. The second pane starts in the current folder. Each pane has its own tabs, navigation history, selection and filter.
+
+| Action | Control |
+| --- | --- |
+| Switch the active pane | Click inside a pane or press <kbd>Tab</kbd> |
+| Open a folder on the other side | <kbd>Shift</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Enter</kbd> |
+| Return to one pane | <kbd>F6</kbd> keeps the active pane visible |
+
+The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.
 
 ## Tabs
 
@@ -84,6 +97,7 @@ Changes made by other apps appear after a refresh. Filtering only searches the c
 | --- | --- |
 | [filepika-core](crates/filepika-core/src/lib.rs) | Directory enumeration, sorting, filtering and navigation history |
 | [Browser](crates/filepika/src/main.rs) | Background reads, keyboard input and opening files with the OS |
+| [Panes](crates/filepika/src/panes.rs) | Split view, focus routing and shared sidebar |
 | [Tabs](crates/filepika/src/tabs.rs) | Per-tab state, switching, closing and reopening folders |
 | [View](crates/filepika/src/view.rs) | GPUI sidebar, breadcrumbs, virtualized rows and interaction tests |
 | [Theme](crates/filepika/src/theme.rs) | Dark and light palettes and the saved preference |

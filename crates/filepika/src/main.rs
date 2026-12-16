@@ -3,11 +3,14 @@ use filepika_core::{History, Listing};
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
+mod panes;
 mod tabs;
+use panes::{PaneEvent, Workspace};
 mod theme;
 use tabs::Tab;
 mod view;
 struct Browser {
+    split: bool,
     focus: FocusHandle,
     theme: theme::Theme,
     places: Vec<(&'static str, PathBuf)>,
@@ -34,6 +37,7 @@ impl Browser {
         .filter_map(|(n, p)| Some((n, p?)))
         .collect();
         let mut app = Self {
+            split: false,
             focus,
             theme: theme::Theme::load(),
             places,
@@ -157,6 +161,15 @@ impl Browser {
         let k = &event.keystroke;
         if k.modifiers.alt {
             match k.key.as_str() {
+                "enter" => {
+                    let tab = self.current();
+                    if let Some(i) = tab.selected.and_then(|i| tab.visible.get(i))
+                        && let entry = &tab.listing.entries[*i]
+                        && entry.folder
+                    {
+                        cx.emit(PaneEvent::OpenOther(entry.path.clone()));
+                    }
+                }
                 "left" => self.step(-1, cx),
                 "right" => self.step(1, cx),
                 "up" => self.up(cx),
@@ -202,6 +215,8 @@ impl Browser {
             return;
         }
         match k.key.as_str() {
+            "f6" => cx.emit(PaneEvent::Toggle),
+            "tab" if self.split => cx.emit(PaneEvent::Switch),
             "f5" => self.load(cx),
             "enter" => {
                 if let Some(i) = self
@@ -272,7 +287,7 @@ fn main() {
             },
             move |window, cx| {
                 window.set_window_title("FilePika");
-                cx.new(|cx| Browser::new(path, window, cx))
+                cx.new(|cx| Workspace::new(path, window, cx))
             },
         )
         .detach_and_log_err(cx);

@@ -56,7 +56,13 @@ const PLACE_ICONS: [&str; 8] = [
 impl Browser {
     fn tab_bar(&self, t: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
         let n = self.tabs.len();
-        let capacity = (((f32::from(window.viewport_size().width) - 340.) / 154.) as usize).max(1);
+        let available = f32::from(window.viewport_size().width) - 196.;
+        let width = if self.split {
+            (available - 1.) / 2.
+        } else {
+            available
+        };
+        let capacity = (((width - 144.) / 154.) as usize).max(1);
         let overflow = n > capacity;
         let start = self
             .active
@@ -142,7 +148,7 @@ impl Browser {
                 })),
         )
     }
-    fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let dark = self.theme == Theme::Dark;
         let root = self.current().history.current().ancestors().last().unwrap();
         let locations = self
@@ -230,6 +236,26 @@ impl Browser {
             )
             .child(places)
             .child(
+                control(t, "split")
+                    .flex_shrink_0()
+                    .when(self.split, |el| el.bg(rgb(t.active)))
+                    .child(icon("M3 4H21V20H3ZM12 4V20", t.accent))
+                    .child(if self.split {
+                        "Single pane"
+                    } else {
+                        "Dual pane"
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_right()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .child("F6"),
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Toggle))),
+            )
+            .child(
                 control(t, "choose")
                     .mt_2()
                     .mb_3()
@@ -276,7 +302,10 @@ impl Browser {
         }
         let path = self.current().history.current();
         let mut trail = row().flex_1().min_w_0().overflow_hidden().mx_2().gap_1();
-        let mut parts = path.ancestors().take(3).collect::<Vec<_>>();
+        let mut parts = path
+            .ancestors()
+            .take(if self.split { 1 } else { 3 })
+            .collect::<Vec<_>>();
         parts.reverse();
         for (i, part) in parts.into_iter().enumerate() {
             let dest = part.to_owned();
@@ -360,14 +389,16 @@ impl Browser {
                     .when(item.hidden, |el| el.text_color(rgb(t.muted)))
                     .child(item.name.clone()),
             )
-            .child(
-                div()
-                    .w(px(90.))
-                    .truncate()
-                    .text_xs()
-                    .text_color(rgb(t.muted))
-                    .child(kind),
-            )
+            .when(!self.split, |el| {
+                el.child(
+                    div()
+                        .w(px(90.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .child(kind),
+                )
+            })
             .child(
                 div()
                     .w(px(92.))
@@ -377,6 +408,14 @@ impl Browser {
             )
             .on_click(cx.listener(move |s, event: &ClickEvent, window, cx| {
                 window.focus(&s.focus, cx);
+                if event.modifiers().shift {
+                    let tab = s.current();
+                    let entry = &tab.listing.entries[tab.visible[i]];
+                    if entry.folder {
+                        cx.emit(PaneEvent::OpenOther(entry.path.clone()));
+                        return;
+                    }
+                }
                 if event.modifiers().control || event.modifiers().platform {
                     s.open_folder_tab(i, cx);
                     return;
@@ -416,13 +455,14 @@ impl Render for Browser {
         if self.current().listing.skipped > 0 {
             count += &format!("   ·   {} unreadable", self.current().listing.skipped)
         }
-        let wide = window.viewport_size().width > px(880.);
+        let wide = !self.split && window.viewport_size().width > px(880.);
         let filter = row()
             .id("filter")
             .debug_selector(|| "filter".into())
             .px_3()
             .h(px(36.))
             .w(px(if wide { 236. } else { 168. }))
+            .when(self.split, |el| el.flex_1().min_w_0())
             .bg(rgb(t.surface))
             .rounded_lg()
             .border_1()
@@ -466,15 +506,17 @@ impl Render for Browser {
             .h(px(74.))
             .flex_shrink_0()
             .px_5()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child(title),
-            )
+            .when(!self.split, |el| {
+                el.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xl()
+                        .font_weight(FontWeight::BOLD)
+                        .child(title),
+                )
+            })
             .child(filter)
             .child(
                 control(t, "hidden")
@@ -489,10 +531,12 @@ impl Render for Browser {
                             t.muted
                         },
                     ))
-                    .child(if self.current().hidden {
-                        "Hide hidden"
-                    } else {
-                        "Show hidden"
+                    .when(!self.split, |el| {
+                        el.child(if self.current().hidden {
+                            "Hide hidden"
+                        } else {
+                            "Show hidden"
+                        })
                     })
                     .on_click(cx.listener(|s, _, _, cx| {
                         s.current_mut().hidden = !s.current().hidden;
@@ -515,7 +559,7 @@ impl Render for Browser {
                     .text_xs()
                     .text_color(rgb(t.muted))
                     .child(div().flex_1().child("Name"))
-                    .child(div().w(px(90.)).child("Type"))
+                    .when(!self.split, |el| el.child(div().w(px(90.)).child("Type")))
                     .child(div().w(px(92.)).text_right().child("Size")),
             )
             .when_some(self.current().error.clone(), |el, e| {
@@ -572,7 +616,7 @@ impl Render for Browser {
             .text_sm()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::keys))
-            .child(self.sidebar(t, cx))
+            .when(!self.split, |el| el.child(self.sidebar(t, cx)))
             .child(
                 div()
                     .flex_1()
