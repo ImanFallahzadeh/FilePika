@@ -1,0 +1,579 @@
+use super::*;
+use theme::{Palette, Theme};
+const SUN: &str = "M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.5 6.5M17.5 17.5L19 19M19 5L17.5 6.5M5 19L6.5 17.5";
+const MOON: &str = "M21 14A9 9 0 0 1 10 3A9 9 0 1 0 21 14Z";
+const SEARCH: &str = "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21";
+const EYE: &str = "M2 12Q12 -2 22 12Q12 26 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12";
+fn icon(path: &str, color: u32) -> Svg {
+    let data = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+    );
+    svg()
+        .data(data.as_bytes())
+        .size(px(18.))
+        .flex_shrink_0()
+        .text_color(rgb(color))
+}
+fn row() -> Div {
+    div().flex().items_center().gap_2()
+}
+fn control(t: Palette, id: &'static str) -> Stateful<Div> {
+    row()
+        .id(id)
+        .debug_selector(|| id.to_string())
+        .px_3()
+        .h(px(34.))
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(t.hover)))
+}
+fn bytes(n: u64) -> String {
+    if n < 1024 {
+        return format!("{n} B");
+    }
+    let mut value = n as f64;
+    for unit in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
+        value /= 1024.;
+        if value < 1024. {
+            return format!("{value:.1} {unit}");
+        }
+    }
+    unreachable!()
+}
+const FOLDER: &str = "M2 7V5Q2 3 4 3H10L13 6H20Q22 6 22 8V19Q22 21 20 21H4Q2 21 2 19ZM2 10H22";
+const FILE: &str = "M5 2H14L20 8V22H5ZM14 2V8H20M9 13H16M9 17H14";
+const PLACE_ICONS: [&str; 8] = [
+    "M3 10L12 3L21 10V21H15V14H9V21H3Z",
+    "M2 4H22V17H2ZM12 17V21M7 21H17",
+    FILE,
+    "M12 3V16M6 10L12 16L18 10M3 16V21H21V16",
+    "M3 3H21V21H3ZM3 17L9 11L13 15L16 12L21 17M15 8H16",
+    "M9 17V5L20 3V15M9 17A3 3 0 1 1 3 17A3 3 0 1 1 9 17M20 15A3 3 0 1 1 14 15A3 3 0 1 1 20 15",
+    "M2 6H15V18H2ZM15 10L22 6V18L15 14Z",
+    "M2 14L5 4H19L22 14V20H2ZM2 14H22M6 17H7",
+];
+
+impl Browser {
+    fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+        let dark = self.theme == Theme::Dark;
+        let places = div()
+            .id("places")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .px_3()
+                    .mb_2()
+                    .child("PLACES"),
+            )
+            .children(self.places.iter().map(|(name, path)| {
+                let path = path.clone();
+                let active = self.history.current() == path;
+                let i = [
+                    "Home",
+                    "Desktop",
+                    "Documents",
+                    "Downloads",
+                    "Pictures",
+                    "Music",
+                    "Videos",
+                    "Root",
+                ]
+                .iter()
+                .position(|label| label == name)
+                .unwrap_or(0);
+                control(t, name)
+                    .mb_1()
+                    .h(px(38.))
+                    .gap_3()
+                    .when(active, |s| {
+                        s.bg(rgb(t.active))
+                            .text_color(rgb(t.accent))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(icon(
+                        PLACE_ICONS[i],
+                        if active { t.accent } else { t.muted },
+                    ))
+                    .child(*name)
+                    .on_click(cx.listener(move |s, _, _, cx| s.visit(path.clone(), cx)))
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .h_full()
+            .w(px(196.))
+            .flex_shrink_0()
+            .px_3()
+            .bg(rgb(t.rail))
+            .border_r_1()
+            .border_color(rgb(t.line))
+            .child(
+                row()
+                    .h(px(76.))
+                    .px_2()
+                    .gap_3()
+                    .text_xl()
+                    .font_weight(FontWeight::BOLD)
+                    .child(
+                        row()
+                            .size(px(32.))
+                            .justify_center()
+                            .rounded_lg()
+                            .bg(rgb(0xff914d))
+                            .child(icon(FOLDER, 0x26180d).size(px(21.))),
+                    )
+                    .child("FilePika"),
+            )
+            .child(places)
+            .child(
+                control(t, "choose")
+                    .mt_2()
+                    .mb_3()
+                    .bg(rgb(t.surface))
+                    .border_1()
+                    .border_color(rgb(t.line))
+                    .child(icon("M12 4V20M4 12H20", t.accent))
+                    .child("Open folder…")
+                    .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
+            )
+            .child(
+                div().border_t_1().border_color(rgb(t.line)).py_3().child(
+                    control(t, "theme")
+                        .gap_3()
+                        .child(icon(if dark { SUN } else { MOON }, t.accent))
+                        .child(if dark { "Light mode" } else { "Dark mode" })
+                        .on_click(cx.listener(|s, _, _, cx| s.toggle_theme(cx))),
+                ),
+            )
+    }
+
+    fn toolbar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+        let mut bar = row()
+            .h(px(60.))
+            .px_4()
+            .gap_1()
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(rgb(t.line));
+        for (id, shape, delta) in [
+            ("back", "M15 5L8 12L15 19", -1),
+            ("forward", "M9 5L16 12L9 19", 1),
+        ] {
+            let enabled = self.history.can_step(delta);
+            bar = bar.child(
+                control(t, id)
+                    .px_2()
+                    .child(icon(shape, t.text))
+                    .when(!enabled, |s| s.opacity(0.35).cursor_default())
+                    .when(enabled, |el| {
+                        el.on_click(cx.listener(move |s, _, _, cx| s.step(delta, cx)))
+                    }),
+            );
+        }
+        let path = self.history.current();
+        let mut trail = row().flex_1().min_w_0().overflow_hidden().mx_2().gap_1();
+        let mut parts = path.ancestors().take(3).collect::<Vec<_>>();
+        parts.reverse();
+        for (i, part) in parts.into_iter().enumerate() {
+            let dest = part.to_owned();
+            let label = part
+                .file_name()
+                .unwrap_or(part.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+            if i != 0 {
+                trail = trail.child(icon("M9 6L15 12L9 18", t.muted).size(px(13.)))
+            }
+            trail = trail.child(
+                row()
+                    .id(("crumb", i))
+                    .debug_selector(|| format!("crumb-{i}"))
+                    .min_w_0()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .text_color(rgb(if part == path { t.text } else { t.muted }))
+                    .when(part != path, |el| {
+                        el.cursor_pointer()
+                            .hover(|el| el.bg(rgb(t.hover)))
+                            .on_click(cx.listener(move |s, _, _, cx| s.visit(dest.clone(), cx)))
+                    })
+                    .child(div().min_w_0().truncate().child(label)),
+            );
+        }
+        bar.child(
+            control(t, "up")
+                .px_2()
+                .child(icon("M12 21V3M5 10L12 3L19 10", t.text))
+                .on_click(cx.listener(|s, _, _, cx| s.up(cx))),
+        )
+        .child(trail)
+        .child(
+            control(t, "refresh")
+                .px_2()
+                .child(icon("M20 10A8 8 0 1 0 19 16M20 4V10H14", t.muted))
+                .on_click(cx.listener(|s, _, _, cx| s.load(cx))),
+        )
+    }
+
+    fn item(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = self.theme.palette();
+        let item = &self.listing.entries[self.visible[i]];
+        let kind = if item.folder {
+            "Folder".to_owned()
+        } else {
+            item.path
+                .extension()
+                .map(|s| s.to_string_lossy().to_uppercase())
+                .unwrap_or_else(|| "File".into())
+        };
+        let (shape, color) = match kind.as_str() {
+            "Folder" => (FOLDER, 0xf28a42),
+            "PNG" | "JPG" | "JPEG" | "GIF" | "WEBP" | "SVG" => (PLACE_ICONS[4], t.purple),
+            "WAV" | "FLAC" | "MP3" => (PLACE_ICONS[5], t.mint),
+            "MOV" | "MP4" | "MKV" => (PLACE_ICONS[6], t.purple),
+            "JS" | "TS" | "RS" | "HTML" | "CSS" | "PY" => {
+                ("M8 6L2 12L8 18M16 6L22 12L16 18M14 3L10 21", t.mint)
+            }
+            _ => (FILE, t.blue),
+        };
+        let selected = self.selected == Some(i);
+        row()
+            .id(("entry", i))
+            .debug_selector(|| format!("row-{i}"))
+            .w_full()
+            .h(px(42.))
+            .px_3()
+            .rounded_md()
+            .when(selected, |el| el.bg(rgb(t.active)))
+            .when(!selected, |el| el.hover(|el| el.bg(rgb(t.hover))))
+            .child(icon(shape, color).size(px(20.)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(item.hidden, |el| el.text_color(rgb(t.muted)))
+                    .child(item.name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(90.))
+                    .truncate()
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .child(kind),
+            )
+            .child(
+                div()
+                    .w(px(92.))
+                    .text_right()
+                    .text_color(rgb(t.muted))
+                    .child(item.size.map(bytes).unwrap_or_default()),
+            )
+            .on_click(cx.listener(move |s, event: &ClickEvent, window, cx| {
+                window.focus(&s.focus, cx);
+                let activate = s.selected == Some(i) && event.click_count() == 2;
+                s.selected = Some(i);
+                if activate {
+                    s.open(i, cx)
+                }
+                cx.notify();
+            }))
+    }
+}
+impl Render for Browser {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme.palette();
+        let path = self.history.current();
+        let title = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        let message = if self.busy {
+            "Loading…"
+        } else if self.error.is_some() {
+            "Unable to show folder"
+        } else if self.query.is_empty() {
+            "No visible items"
+        } else {
+            "No matching files"
+        };
+        let total = self.visible.len();
+        let mut count = match total {
+            1 => "1 item".to_owned(),
+            _ => format!("{total} items"),
+        };
+        if self.listing.skipped > 0 {
+            count += &format!("   ·   {} unreadable", self.listing.skipped)
+        }
+        let wide = window.viewport_size().width > px(880.);
+        let filter = row()
+            .id("filter")
+            .debug_selector(|| "filter".into())
+            .px_3()
+            .h(px(36.))
+            .w(px(if wide { 236. } else { 168. }))
+            .bg(rgb(t.surface))
+            .rounded_lg()
+            .border_1()
+            .border_color(rgb(if self.query.is_empty() {
+                t.line
+            } else {
+                t.accent
+            }))
+            .cursor_text()
+            .on_click(cx.listener(|s, _, w, cx| w.focus(&s.focus, cx)))
+            .child(icon(SEARCH, t.muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(if self.query.is_empty() {
+                        t.muted
+                    } else {
+                        t.text
+                    }))
+                    .child(if self.query.is_empty() {
+                        "Type to filter".to_owned()
+                    } else {
+                        self.query.clone()
+                    }),
+            )
+            .when(!self.query.is_empty(), |el| {
+                el.child(
+                    control(t, "clear")
+                        .px_1()
+                        .h(px(24.))
+                        .child(icon("M6 6L18 18M6 18L18 6", t.text))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.query.clear();
+                            s.filter(cx)
+                        })),
+                )
+            });
+        let header = row()
+            .h(px(74.))
+            .flex_shrink_0()
+            .px_5()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_xl()
+                    .font_weight(FontWeight::BOLD)
+                    .child(title),
+            )
+            .child(filter)
+            .child(
+                control(t, "hidden")
+                    .px_2()
+                    .text_xs()
+                    .when(self.hidden, |el| el.bg(rgb(t.active)))
+                    .child(icon(EYE, if self.hidden { t.accent } else { t.muted }))
+                    .child(if self.hidden {
+                        "Hide hidden"
+                    } else {
+                        "Show hidden"
+                    })
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.hidden = !s.hidden;
+                        s.filter(cx)
+                    })),
+            );
+        let table = div()
+            .flex_1()
+            .min_h_0()
+            .px_3()
+            .flex()
+            .flex_col()
+            .child(
+                row()
+                    .h(px(32.))
+                    .flex_shrink_0()
+                    .px_3()
+                    .rounded_md()
+                    .bg(rgb(t.surface))
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .child(div().flex_1().child("Name"))
+                    .child(div().w(px(90.)).child("Type"))
+                    .child(div().w(px(92.)).text_right().child("Size")),
+            )
+            .when_some(self.error.clone(), |el, e| {
+                el.child(div().px_3().py_2().text_color(rgb(t.error)).child(e))
+            })
+            .when(total == 0, |el| {
+                el.child(
+                    row()
+                        .flex_1()
+                        .justify_center()
+                        .text_color(rgb(t.muted))
+                        .child(message),
+                )
+            })
+            .when(total > 0, |el| {
+                el.child(
+                    uniform_list(
+                        "files",
+                        total,
+                        cx.processor(|s, range: Range<usize>, _, cx| {
+                            range.map(|i| s.item(i, cx)).collect()
+                        }),
+                    )
+                    .track_scroll(&self.scroll)
+                    .flex_1()
+                    .w_full(),
+                )
+            });
+        let footer = row()
+            .px_5()
+            .h(px(36.))
+            .flex_shrink_0()
+            .gap_3()
+            .border_t_1()
+            .border_color(rgb(t.line))
+            .text_xs()
+            .text_color(rgb(t.muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(path.display().to_string()),
+            )
+            .when(self.selected.is_some(), |el| {
+                el.child(div().text_color(rgb(t.accent)).child("1 selected"))
+            })
+            .child(count);
+        div()
+            .size_full()
+            .flex()
+            .bg(rgb(t.canvas))
+            .text_color(rgb(t.text))
+            .text_sm()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::keys))
+            .child(self.sidebar(t, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .h_full()
+                    .child(self.toolbar(t, cx))
+                    .child(header)
+                    .child(table)
+                    .child(footer),
+            )
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::bytes;
+    #[test]
+    fn binary_size_units() {
+        assert_eq!(bytes(0), "0 B");
+        assert_eq!(bytes(1023), "1023 B");
+        assert_eq!(bytes(1536), "1.5 KiB");
+        assert_eq!(bytes(1 << 20), "1.0 MiB");
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::Browser;
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
+    use std::path::PathBuf;
+
+    #[gpui::test]
+    fn mouse_navigation(cx: &mut TestAppContext) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
+        cx.run_until_parked();
+        let pos = cx.debug_bounds("row-0").expect("first entry").center();
+        cx.simulate_click(pos, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(app.read_with(cx, |s, _| s.selected), Some(0));
+        cx.simulate_event(MouseDownEvent {
+            position: pos,
+            button: MouseButton::Left,
+            modifiers: Modifiers::none(),
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: pos,
+            button: MouseButton::Left,
+            modifiers: Modifiers::none(),
+            click_count: 2,
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            root.join("src")
+        );
+        // Pressing Up and releasing outside it must cancel navigation.
+        let up = cx.debug_bounds("up").unwrap().center();
+        cx.simulate_mouse_down(up, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(pos, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            root.join("src")
+        );
+        for (button, path) in [
+            ("up", root.clone()),
+            ("back", root.join("src")),
+            ("forward", root.clone()),
+        ] {
+            let pos = cx.debug_bounds(button).unwrap().center();
+            cx.simulate_click(pos, Modifiers::none());
+            cx.run_until_parked();
+            assert_eq!(
+                app.read_with(cx, |s, _| s.history.current().to_owned()),
+                path
+            );
+        }
+    }
+    #[gpui::test]
+    fn controls_survive_theme_change(cx: &mut TestAppContext) {
+        use super::Theme;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.join("src"), w, cx));
+        let click = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+            let pos = cx
+                .debug_bounds(id)
+                .unwrap_or_else(|| panic!("missing {id}"))
+                .center();
+            cx.simulate_click(pos, Modifiers::none());
+            cx.run_until_parked();
+        };
+        assert_eq!(app.read_with(cx, |s, _| s.theme), Theme::Dark);
+        click(cx, "theme");
+        assert_eq!(app.read_with(cx, |s, _| s.theme), Theme::Light);
+        click(cx, "hidden");
+        assert!(app.read_with(cx, |s, _| s.hidden));
+        click(cx, "filter");
+        cx.simulate_keystrokes("v i e w");
+        cx.run_until_parked();
+        assert_eq!(app.read_with(cx, |s, _| s.visible.len()), 1);
+        click(cx, "clear");
+        assert!(app.read_with(cx, |s, _| s.query.is_empty()));
+        click(cx, "crumb-1");
+        assert_eq!(
+            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            root
+        );
+        cx.simulate_keystrokes("ctrl-shift-l");
+        assert_eq!(app.read_with(cx, |s, _| s.theme), Theme::Dark);
+    }
+}

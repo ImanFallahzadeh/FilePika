@@ -1,0 +1,15 @@
+[package]
+name = "filepika"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+filepika-core = { path = "../filepika-core" }
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["wayland", "x11", "font-kit"] }
+dirs = "6"
+open = "5"
+
+[dev-dependencies]
+gpui = { version = "0.3", features = ["test-support"] }
