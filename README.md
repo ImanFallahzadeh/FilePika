@@ -19,6 +19,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 
 | | |
 | --- | --- |
+| **Work across folders** | Open a folder in a new tab with Ctrl+click. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
@@ -45,6 +46,21 @@ cargo run --locked -p filepika -- ./crates
 
 **Try it in the project folder.** Type `core` to narrow the list to `filepika-core`. Press <kbd>Enter</kbd> to open it, then <kbd>Alt</kbd> + <kbd>←</kbd> to return to `crates`.
 
+## Tabs
+
+Use **+** to open the current folder in a fresh tab. Click the tab title to switch, or **×** to close a tab. When the strip fills up, use the arrows to reach other tabs. The last tab stays open.
+
+| Action | Shortcut |
+| --- | --- |
+| Open the current folder in a new tab | <kbd>Ctrl</kbd> + <kbd>T</kbd> |
+| Open a folder in a new tab | <kbd>Ctrl</kbd> + click, or <kbd>Ctrl</kbd> + <kbd>Enter</kbd> on a selected folder |
+| Next or previous tab | <kbd>Ctrl</kbd> + <kbd>Tab</kbd> or <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd> |
+| Jump to a tab | <kbd>Ctrl</kbd> + <kbd>1</kbd> through <kbd>8</kbd>, or <kbd>Ctrl</kbd> + <kbd>9</kbd> for the last tab |
+| Close the active tab | <kbd>Ctrl</kbd> + <kbd>W</kbd> |
+| Reopen the last closed folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> |
+
+FilePika remembers up to ten closed folder paths while the window is open. Reopening a path starts a fresh tab.
+
 ## Keyboard guide
 
 | Action | Shortcut |
@@ -68,6 +84,7 @@ Changes made by other apps appear after a refresh. Filtering only searches the c
 | --- | --- |
 | [filepika-core](crates/filepika-core/src/lib.rs) | Directory enumeration, sorting, filtering and navigation history |
 | [Browser](crates/filepika/src/main.rs) | Background reads, keyboard input and opening files with the OS |
+| [Tabs](crates/filepika/src/tabs.rs) | Per-tab state, switching, closing and reopening folders |
 | [View](crates/filepika/src/view.rs) | GPUI sidebar, breadcrumbs, virtualized rows and interaction tests |
 | [Theme](crates/filepika/src/theme.rs) | Dark and light palettes and the saved preference |
 

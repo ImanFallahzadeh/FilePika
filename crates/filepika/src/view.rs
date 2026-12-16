@@ -54,8 +54,102 @@ const PLACE_ICONS: [&str; 8] = [
 ];
 
 impl Browser {
+    fn tab_bar(&self, t: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
+        let n = self.tabs.len();
+        let capacity = (((f32::from(window.viewport_size().width) - 340.) / 154.) as usize).max(1);
+        let overflow = n > capacity;
+        let start = self
+            .active
+            .saturating_sub(capacity / 2)
+            .min(n.saturating_sub(capacity));
+        let mut strip = row()
+            .h(px(48.))
+            .flex_shrink_0()
+            .px_3()
+            .gap_1()
+            .bg(rgb(t.rail));
+        if overflow {
+            strip = strip.child(
+                control(t, "previous-tab")
+                    .px_1()
+                    .child(icon("M15 5L8 12L15 19", t.muted))
+                    .on_click(cx.listener(|s, _, _, cx| s.cycle_tab(true, cx))),
+            );
+        }
+        for (i, tab) in self.tabs.iter().enumerate().skip(start).take(capacity) {
+            let active = i == self.active;
+            let path = tab.history.current();
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+            let label = row()
+                .id(("tab", tab.id))
+                .debug_selector(|| format!("tab-{i}"))
+                .cursor_pointer()
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .pl_2()
+                .gap_2()
+                .child(icon(FOLDER, if active { t.accent } else { t.muted }).size(px(16.)))
+                .child(div().truncate().min_w_0().child(name))
+                .on_click(cx.listener(move |s, _, _, cx| s.activate_tab(i, cx)));
+            let close = row()
+                .id(("close", tab.id))
+                .debug_selector(|| format!("close-{i}"))
+                .size(px(23.))
+                .flex_shrink_0()
+                .rounded_md()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|el| el.bg(rgb(t.line)))
+                .child(icon("M6 6L18 18M6 18L18 6", t.muted).size(px(14.)))
+                .on_click(cx.listener(move |s, _, _, cx| s.close_tab(i, cx)));
+            strip = strip.child(
+                row()
+                    .w(px(181.))
+                    .min_w_0()
+                    .h(px(34.))
+                    .pr_1()
+                    .gap_1()
+                    .rounded_lg()
+                    .text_color(rgb(if active { t.text } else { t.muted }))
+                    .when(active, |el| {
+                        el.bg(rgb(t.surface)).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(!active, |el| el.hover(|el| el.bg(rgb(t.hover))))
+                    .child(label)
+                    .when(n > 1, |el| el.child(close)),
+            );
+        }
+        if overflow {
+            strip = strip.child(
+                control(t, "next-tab")
+                    .px_1()
+                    .child(icon("M9 5L16 12L9 19", t.muted))
+                    .on_click(cx.listener(|s, _, _, cx| s.cycle_tab(false, cx))),
+            );
+        }
+        strip.child(
+            control(t, "new-tab")
+                .px_2()
+                .flex_shrink_0()
+                .child(icon("M12 5V19M5 12H19", t.text))
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.new_tab(s.current().history.current().to_owned(), cx)
+                })),
+        )
+    }
     fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let dark = self.theme == Theme::Dark;
+        let root = self.current().history.current().ancestors().last().unwrap();
+        let locations = self
+            .places
+            .iter()
+            .map(|(name, path)| (*name, path.as_path()))
+            .chain([("Root", root)]);
         let places = div()
             .id("places")
             .flex_1()
@@ -69,9 +163,9 @@ impl Browser {
                     .mb_2()
                     .child("PLACES"),
             )
-            .children(self.places.iter().map(|(name, path)| {
-                let path = path.clone();
-                let active = self.history.current() == path;
+            .children(locations.map(|(name, path)| {
+                let path = path.to_owned();
+                let active = self.current().history.current() == path;
                 let i = [
                     "Home",
                     "Desktop",
@@ -83,7 +177,7 @@ impl Browser {
                     "Root",
                 ]
                 .iter()
-                .position(|label| label == name)
+                .position(|label| *label == name)
                 .unwrap_or(0);
                 control(t, name)
                     .mb_1()
@@ -98,8 +192,14 @@ impl Browser {
                         PLACE_ICONS[i],
                         if active { t.accent } else { t.muted },
                     ))
-                    .child(*name)
-                    .on_click(cx.listener(move |s, _, _, cx| s.visit(path.clone(), cx)))
+                    .child(name)
+                    .on_click(cx.listener(move |s, event: &ClickEvent, _, cx| {
+                        if event.modifiers().control || event.modifiers().platform {
+                            s.new_tab(path.clone(), cx)
+                        } else {
+                            s.visit(path.clone(), cx)
+                        }
+                    }))
             }));
         div()
             .flex()
@@ -163,7 +263,7 @@ impl Browser {
             ("back", "M15 5L8 12L15 19", -1),
             ("forward", "M9 5L16 12L9 19", 1),
         ] {
-            let enabled = self.history.can_step(delta);
+            let enabled = self.current().history.can_step(delta);
             bar = bar.child(
                 control(t, id)
                     .px_2()
@@ -174,7 +274,7 @@ impl Browser {
                     }),
             );
         }
-        let path = self.history.current();
+        let path = self.current().history.current();
         let mut trail = row().flex_1().min_w_0().overflow_hidden().mx_2().gap_1();
         let mut parts = path.ancestors().take(3).collect::<Vec<_>>();
         parts.reverse();
@@ -222,7 +322,7 @@ impl Browser {
 
     fn item(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme.palette();
-        let item = &self.listing.entries[self.visible[i]];
+        let item = &self.current().listing.entries[self.current().visible[i]];
         let kind = if item.folder {
             "Folder".to_owned()
         } else {
@@ -241,7 +341,7 @@ impl Browser {
             }
             _ => (FILE, t.blue),
         };
-        let selected = self.selected == Some(i);
+        let selected = self.current().selected == Some(i);
         row()
             .id(("entry", i))
             .debug_selector(|| format!("row-{i}"))
@@ -277,8 +377,12 @@ impl Browser {
             )
             .on_click(cx.listener(move |s, event: &ClickEvent, window, cx| {
                 window.focus(&s.focus, cx);
-                let activate = s.selected == Some(i) && event.click_count() == 2;
-                s.selected = Some(i);
+                if event.modifiers().control || event.modifiers().platform {
+                    s.open_folder_tab(i, cx);
+                    return;
+                }
+                let activate = s.current().selected == Some(i) && event.click_count() == 2;
+                s.current_mut().selected = Some(i);
                 if activate {
                     s.open(i, cx)
                 }
@@ -289,28 +393,28 @@ impl Browser {
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme.palette();
-        let path = self.history.current();
+        let path = self.current().history.current();
         let title = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let message = if self.busy {
+        let message = if self.current().busy {
             "Loading…"
-        } else if self.error.is_some() {
+        } else if self.current().error.is_some() {
             "Unable to show folder"
-        } else if self.query.is_empty() {
+        } else if self.current().query.is_empty() {
             "No visible items"
         } else {
             "No matching files"
         };
-        let total = self.visible.len();
+        let total = self.current().visible.len();
         let mut count = match total {
             1 => "1 item".to_owned(),
             _ => format!("{total} items"),
         };
-        if self.listing.skipped > 0 {
-            count += &format!("   ·   {} unreadable", self.listing.skipped)
+        if self.current().listing.skipped > 0 {
+            count += &format!("   ·   {} unreadable", self.current().listing.skipped)
         }
         let wide = window.viewport_size().width > px(880.);
         let filter = row()
@@ -322,7 +426,7 @@ impl Render for Browser {
             .bg(rgb(t.surface))
             .rounded_lg()
             .border_1()
-            .border_color(rgb(if self.query.is_empty() {
+            .border_color(rgb(if self.current().query.is_empty() {
                 t.line
             } else {
                 t.accent
@@ -335,25 +439,25 @@ impl Render for Browser {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(rgb(if self.query.is_empty() {
+                    .text_color(rgb(if self.current().query.is_empty() {
                         t.muted
                     } else {
                         t.text
                     }))
-                    .child(if self.query.is_empty() {
+                    .child(if self.current().query.is_empty() {
                         "Type to filter".to_owned()
                     } else {
-                        self.query.clone()
+                        self.current().query.clone()
                     }),
             )
-            .when(!self.query.is_empty(), |el| {
+            .when(!self.current().query.is_empty(), |el| {
                 el.child(
                     control(t, "clear")
                         .px_1()
                         .h(px(24.))
                         .child(icon("M6 6L18 18M6 18L18 6", t.text))
                         .on_click(cx.listener(|s, _, _, cx| {
-                            s.query.clear();
+                            s.current_mut().query.clear();
                             s.filter(cx)
                         })),
                 )
@@ -376,15 +480,22 @@ impl Render for Browser {
                 control(t, "hidden")
                     .px_2()
                     .text_xs()
-                    .when(self.hidden, |el| el.bg(rgb(t.active)))
-                    .child(icon(EYE, if self.hidden { t.accent } else { t.muted }))
-                    .child(if self.hidden {
+                    .when(self.current().hidden, |el| el.bg(rgb(t.active)))
+                    .child(icon(
+                        EYE,
+                        if self.current().hidden {
+                            t.accent
+                        } else {
+                            t.muted
+                        },
+                    ))
+                    .child(if self.current().hidden {
                         "Hide hidden"
                     } else {
                         "Show hidden"
                     })
                     .on_click(cx.listener(|s, _, _, cx| {
-                        s.hidden = !s.hidden;
+                        s.current_mut().hidden = !s.current().hidden;
                         s.filter(cx)
                     })),
             );
@@ -407,7 +518,7 @@ impl Render for Browser {
                     .child(div().w(px(90.)).child("Type"))
                     .child(div().w(px(92.)).text_right().child("Size")),
             )
-            .when_some(self.error.clone(), |el, e| {
+            .when_some(self.current().error.clone(), |el, e| {
                 el.child(div().px_3().py_2().text_color(rgb(t.error)).child(e))
             })
             .when(total == 0, |el| {
@@ -422,13 +533,13 @@ impl Render for Browser {
             .when(total > 0, |el| {
                 el.child(
                     uniform_list(
-                        "files",
+                        ("files", self.current().id),
                         total,
                         cx.processor(|s, range: Range<usize>, _, cx| {
                             range.map(|i| s.item(i, cx)).collect()
                         }),
                     )
-                    .track_scroll(&self.scroll)
+                    .track_scroll(&self.current().scroll)
                     .flex_1()
                     .w_full(),
                 )
@@ -449,7 +560,7 @@ impl Render for Browser {
                     .truncate()
                     .child(path.display().to_string()),
             )
-            .when(self.selected.is_some(), |el| {
+            .when(self.current().selected.is_some(), |el| {
                 el.child(div().text_color(rgb(t.accent)).child("1 selected"))
             })
             .child(count);
@@ -469,6 +580,7 @@ impl Render for Browser {
                     .flex()
                     .flex_col()
                     .h_full()
+                    .child(self.tab_bar(t, window, cx))
                     .child(self.toolbar(t, cx))
                     .child(header)
                     .child(table)
@@ -502,7 +614,7 @@ mod input_tests {
         let pos = cx.debug_bounds("row-0").expect("first entry").center();
         cx.simulate_click(pos, Modifiers::none());
         cx.run_until_parked();
-        assert_eq!(app.read_with(cx, |s, _| s.selected), Some(0));
+        assert_eq!(app.read_with(cx, |s, _| s.current().selected), Some(0));
         cx.simulate_event(MouseDownEvent {
             position: pos,
             button: MouseButton::Left,
@@ -518,7 +630,7 @@ mod input_tests {
         });
         cx.run_until_parked();
         assert_eq!(
-            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            app.read_with(cx, |s, _| s.current().history.current().to_owned()),
             root.join("src")
         );
         // Pressing Up and releasing outside it must cancel navigation.
@@ -527,7 +639,7 @@ mod input_tests {
         cx.simulate_mouse_up(pos, MouseButton::Left, Modifiers::none());
         cx.run_until_parked();
         assert_eq!(
-            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            app.read_with(cx, |s, _| s.current().history.current().to_owned()),
             root.join("src")
         );
         for (button, path) in [
@@ -539,7 +651,7 @@ mod input_tests {
             cx.simulate_click(pos, Modifiers::none());
             cx.run_until_parked();
             assert_eq!(
-                app.read_with(cx, |s, _| s.history.current().to_owned()),
+                app.read_with(cx, |s, _| s.current().history.current().to_owned()),
                 path
             );
         }
@@ -561,16 +673,16 @@ mod input_tests {
         click(cx, "theme");
         assert_eq!(app.read_with(cx, |s, _| s.theme), Theme::Light);
         click(cx, "hidden");
-        assert!(app.read_with(cx, |s, _| s.hidden));
+        assert!(app.read_with(cx, |s, _| s.current().hidden));
         click(cx, "filter");
         cx.simulate_keystrokes("v i e w");
         cx.run_until_parked();
-        assert_eq!(app.read_with(cx, |s, _| s.visible.len()), 1);
+        assert_eq!(app.read_with(cx, |s, _| s.current().visible.len()), 1);
         click(cx, "clear");
-        assert!(app.read_with(cx, |s, _| s.query.is_empty()));
+        assert!(app.read_with(cx, |s, _| s.current().query.is_empty()));
         click(cx, "crumb-1");
         assert_eq!(
-            app.read_with(cx, |s, _| s.history.current().to_owned()),
+            app.read_with(cx, |s, _| s.current().history.current().to_owned()),
             root
         );
         cx.simulate_keystrokes("ctrl-shift-l");

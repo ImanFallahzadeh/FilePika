@@ -1,0 +1,216 @@
+use super::*;
+
+pub(super) struct Tab {
+    pub id: usize,
+    pub history: History,
+    pub listing: Listing,
+    pub visible: Vec<usize>,
+    pub selected: Option<usize>,
+    pub scroll: UniformListScrollHandle,
+    pub query: String,
+    pub hidden: bool,
+    pub busy: bool,
+    pub error: Option<String>,
+    pub generation: u64,
+}
+impl Tab {
+    pub fn new(id: usize, path: PathBuf) -> Self {
+        Self {
+            id,
+            history: History::new(path),
+            listing: Listing::default(),
+            visible: vec![],
+            selected: None,
+            scroll: UniformListScrollHandle::new(),
+            query: String::new(),
+            hidden: false,
+            busy: false,
+            error: None,
+            generation: 0,
+        }
+    }
+    pub fn refilter(&mut self) {
+        if !self.busy {
+            self.visible = self.listing.visible(&self.query, self.hidden);
+        }
+        self.selected = None;
+        self.scroll = UniformListScrollHandle::new();
+    }
+}
+impl Browser {
+    pub fn current(&self) -> &Tab {
+        &self.tabs[self.active]
+    }
+    pub fn current_mut(&mut self) -> &mut Tab {
+        &mut self.tabs[self.active]
+    }
+    pub fn activate_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.tabs.len() {
+            self.active = index;
+            cx.notify();
+        }
+    }
+    pub fn cycle_tab(&mut self, reverse: bool, cx: &mut Context<Self>) {
+        let n = self.tabs.len();
+        self.activate_tab((self.active + if reverse { n - 1 } else { 1 }) % n, cx);
+    }
+    pub fn new_tab(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.tabs.push(Tab::new(self.next_id, path));
+        self.next_id += 1;
+        self.active = self.tabs.len() - 1;
+        self.load(cx);
+    }
+    pub fn close_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.tabs.len() == 1 || index >= self.tabs.len() {
+            return;
+        }
+        let removed = self.tabs.remove(index);
+        if self.closed.len() == 10 {
+            self.closed.remove(0);
+        }
+        self.closed.push(removed.history.current().to_owned());
+        if index < self.active || self.active == self.tabs.len() {
+            self.active -= 1;
+        }
+        cx.notify();
+    }
+    pub fn open_folder_tab(&mut self, i: usize, cx: &mut Context<Self>) {
+        let tab = self.current();
+        if let Some(&idx) = tab.visible.get(i)
+            && tab.listing.entries[idx].folder
+        {
+            self.new_tab(tab.listing.entries[idx].path.clone(), cx);
+        }
+    }
+    // A tab can move or close before a scan or file launch returns.
+    pub fn request_tab(&mut self, key: (usize, u64)) -> Option<&mut Tab> {
+        self.tabs
+            .iter_mut()
+            .find(|tab| (tab.id, tab.generation) == key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Browser;
+    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+    use std::path::PathBuf;
+
+    fn click(cx: &mut VisualTestContext, name: &'static str, ctrl: bool) {
+        let pos = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"))
+            .center();
+        cx.simulate_click(
+            pos,
+            Modifiers {
+                control: ctrl,
+                ..Modifiers::none()
+            },
+        );
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn tabs_keep_independent_state(cx: &mut TestAppContext) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
+        cx.simulate_keystrokes("s r c down ctrl-h down ctrl-enter");
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| {
+            assert_eq!(s.tabs.len(), 2);
+            assert_eq!(s.current().history.current(), root.join("src"));
+            assert!(!s.current().hidden);
+            assert!(s.current().query.is_empty());
+        });
+        cx.simulate_keystrokes("alt-up ctrl-shift-tab");
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| {
+            assert_eq!(s.active, 0);
+            assert_eq!(s.current().query, "src");
+            assert!(s.current().hidden);
+            assert_eq!(s.current().selected, Some(0));
+            assert!(!s.current().history.can_step(-1));
+        });
+        cx.simulate_keystrokes("ctrl-tab alt-left ctrl-w ctrl-shift-t");
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| {
+            assert_eq!(s.tabs.len(), 2);
+            assert_eq!(s.current().history.current(), root.join("src"));
+            assert_ne!(s.current().id, 1);
+        });
+        cx.simulate_keystrokes("ctrl-1 ctrl-w ctrl-w");
+        app.read_with(cx, |s, _| {
+            assert_eq!(s.tabs.len(), 1);
+            assert_eq!(s.active, 0);
+        });
+    }
+
+    #[gpui::test]
+    fn tab_buttons_and_background_close(cx: &mut TestAppContext) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
+        click(cx, "row-0", true);
+        assert_eq!(
+            app.read_with(cx, |s, _| s.current().history.current().to_owned()),
+            root.join("src")
+        );
+        click(cx, "new-tab", false);
+        click(cx, "tab-1", false);
+        click(cx, "close-0", false);
+        app.read_with(cx, |s, _| {
+            assert_eq!(s.tabs.len(), 2);
+            assert_eq!(s.current().id, 1);
+            assert_eq!(s.active, 0);
+        });
+        click(cx, "close-0", false);
+        assert_eq!(app.read_with(cx, |s, _| s.current().id), 2);
+    }
+
+    #[gpui::test]
+    fn narrow_tab_strip_wraps_and_keeps_active_tab_visible(cx: &mut TestAppContext) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
+        cx.simulate_resize(gpui::size(gpui::px(720.), gpui::px(460.)));
+        cx.simulate_keystrokes("ctrl-t ctrl-t ctrl-t ctrl-t");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tab-4").is_some());
+        click(cx, "next-tab", false);
+        assert_eq!(app.read_with(cx, |s, _| s.active), 0);
+        assert!(cx.debug_bounds("tab-0").is_some());
+        click(cx, "previous-tab", false);
+        assert_eq!(app.read_with(cx, |s, _| s.active), 4);
+        cx.simulate_keystrokes("ctrl-2 ctrl-9");
+        assert_eq!(app.read_with(cx, |s, _| s.active), 4);
+        assert!(cx.debug_bounds("tab-4").is_some());
+    }
+
+    #[gpui::test]
+    fn late_results_do_not_cross_tabs(cx: &mut TestAppContext) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let (app, cx) = cx.add_window_view(|w, cx| Browser::new(root.clone(), w, cx));
+        app.update(cx, |s, cx| {
+            s.new_tab(root.join("missing-dir"), cx);
+            let key = (s.current().id, s.current().generation);
+            s.close_tab(1, cx);
+            s.new_tab(root.join("src"), cx);
+            assert!(s.request_tab(key).is_none());
+            let key = (s.current().id, s.current().generation);
+            s.load(cx);
+            assert!(s.request_tab(key).is_none());
+            s.activate_tab(0, cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| {
+            assert_eq!(s.active, 0);
+            assert!(s.tabs.iter().all(|t| !t.busy && t.error.is_none()));
+            assert!(
+                s.tabs[1]
+                    .listing
+                    .entries
+                    .iter()
+                    .any(|e| e.name == "main.rs")
+            );
+        });
+    }
+}

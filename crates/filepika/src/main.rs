@@ -3,29 +3,25 @@ use filepika_core::{History, Listing};
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
+mod tabs;
 mod theme;
+use tabs::Tab;
 mod view;
 struct Browser {
     focus: FocusHandle,
     theme: theme::Theme,
-    history: History,
-    listing: Listing,
-    visible: Vec<usize>,
-    selected: Option<usize>,
-    scroll: UniformListScrollHandle,
     places: Vec<(&'static str, PathBuf)>,
-    query: String,
-    hidden: bool,
-    busy: bool,
-    error: Option<String>,
-    generation: u64,
+    tabs: Vec<Tab>,
+    active: usize,
+    next_id: usize,
+    closed: Vec<PathBuf>,
 }
 
 impl Browser {
     fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let mut places: Vec<_> = [
+        let places: Vec<_> = [
             ("Home", dirs::home_dir()),
             ("Desktop", dirs::desktop_dir()),
             ("Documents", dirs::document_dir()),
@@ -37,85 +33,72 @@ impl Browser {
         .into_iter()
         .filter_map(|(n, p)| Some((n, p?)))
         .collect();
-        if let Some(root) = path.ancestors().last() {
-            places.push(("Root", root.to_owned()));
-        }
         let mut app = Self {
             focus,
             theme: theme::Theme::load(),
-            history: History::new(path),
-            listing: Listing::default(),
-            visible: vec![],
-            selected: None,
-            scroll: UniformListScrollHandle::new(),
             places,
-            query: String::new(),
-            hidden: false,
-            busy: false,
-            error: None,
-            generation: 0,
+            tabs: vec![Tab::new(0, path)],
+            active: 0,
+            next_id: 1,
+            closed: vec![],
         };
         app.load(cx);
         app
     }
     fn visit(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.history.visit(path);
-        self.query.clear();
+        self.current_mut().history.visit(path);
+        self.current_mut().query.clear();
         self.load(cx);
     }
     fn step(&mut self, n: isize, cx: &mut Context<Self>) {
-        if self.history.step(n) {
-            self.query.clear();
+        if self.current_mut().history.step(n) {
+            self.current_mut().query.clear();
             self.load(cx);
         }
     }
     fn up(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = self.history.current().parent() {
+        if let Some(p) = self.current().history.current().parent() {
             self.visit(p.to_owned(), cx)
         }
     }
     fn load(&mut self, cx: &mut Context<Self>) {
-        let path = self.history.current().to_owned();
-        self.generation += 1;
-        let generation = self.generation;
-        self.error = None;
-        self.busy = true;
-        self.visible.clear();
-        self.listing = Listing::default();
-        if let Some((_, root)) = self.places.last_mut().filter(|(name, _)| *name == "Root")
-            && let Some(current_root) = path.ancestors().last()
-        {
-            *root = current_root.to_owned();
-        }
-        self.selected = None;
+        self.load_at(self.active, cx);
+    }
+    fn load_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[index];
+        let path = tab.history.current().to_owned();
+        tab.generation += 1;
+        let key = (tab.id, tab.generation);
+        tab.error = None;
+        tab.busy = true;
+        tab.visible.clear();
+        tab.listing = Listing::default();
+        tab.selected = None;
         cx.notify();
         let scan = cx.background_spawn(async move { Listing::read(&path) });
         cx.spawn(async move |this, cx| {
             let result = scan.await;
             let _ = this.update(cx, |s, cx| {
-                // Older directory scans can finish after a newer navigation.
-                if s.generation != generation {
+                let Some(tab) = s.request_tab(key) else {
                     return;
-                }
-                s.busy = false;
-                s.listing = result.unwrap_or_else(|e| {
-                    s.error = Some(e.to_string());
+                };
+                tab.busy = false;
+                tab.listing = result.unwrap_or_else(|e| {
+                    tab.error = Some(e.to_string());
                     Listing::default()
                 });
-                s.filter(cx);
+                tab.refilter();
+                cx.notify();
             });
         })
         .detach();
     }
     fn filter(&mut self, cx: &mut Context<Self>) {
-        if !self.busy {
-            self.visible = self.listing.visible(&self.query, self.hidden);
-        }
-        self.selected = None;
-        self.scroll = UniformListScrollHandle::new();
+        self.current_mut().refilter();
         cx.notify();
     }
     fn choose(&mut self, cx: &mut Context<Self>) {
+        let id = self.current().id;
         let picker = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -124,38 +107,45 @@ impl Browser {
         });
         cx.spawn(async move |this, cx| {
             let result = picker.await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        s.visit(path, cx)
+            let _ = this.update(cx, |s, cx| {
+                let Some(index) = s.tabs.iter().position(|t| t.id == id) else {
+                    return;
+                };
+                match result {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            s.tabs[index].history.visit(path);
+                            s.tabs[index].query.clear();
+                            s.load_at(index, cx)
+                        }
                     }
+                    Ok(Err(e)) => {
+                        s.tabs[index].error = Some(e.to_string());
+                        cx.notify()
+                    }
+                    _ => (),
                 }
-                Ok(Err(e)) => {
-                    s.error = Some(e.to_string());
-                    cx.notify()
-                }
-                _ => (),
             });
         })
         .detach();
     }
     fn open(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(&index) = self.visible.get(i) else {
+        let Some(&index) = self.current().visible.get(i) else {
             return;
         };
-        let item = &self.listing.entries[index];
+        let item = &self.current().listing.entries[index];
         let path = item.path.clone();
         if item.folder {
             self.visit(path, cx);
             return;
         }
-        let generation = self.generation;
+        let key = (self.current().id, self.current().generation);
         let task = cx.background_spawn(async move { open::that(path) });
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update(cx, |s, cx| {
-                    if s.generation == generation {
-                        s.error = Some(e.to_string());
+                    if let Some(tab) = s.request_tab(key) {
+                        tab.error = Some(e.to_string());
                         cx.notify()
                     }
                 });
@@ -176,11 +166,35 @@ impl Browser {
         }
         if k.modifiers.control || k.modifiers.platform {
             match k.key.as_str() {
+                "t" if k.modifiers.shift => {
+                    if let Some(path) = self.closed.pop() {
+                        self.new_tab(path, cx)
+                    }
+                }
+                "t" => self.new_tab(self.current().history.current().to_owned(), cx),
+                "w" => self.close_tab(self.active, cx),
+                "tab" => self.cycle_tab(k.modifiers.shift, cx),
+                "enter" => {
+                    if let Some(i) = self.current().selected {
+                        self.open_folder_tab(i, cx)
+                    }
+                }
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+                    let digit = k.key.as_bytes()[0] - b'0';
+                    self.activate_tab(
+                        if digit == 9 {
+                            self.tabs.len() - 1
+                        } else {
+                            digit as usize - 1
+                        },
+                        cx,
+                    );
+                }
                 "l" if k.modifiers.shift => self.toggle_theme(cx),
                 "o" => self.choose(cx),
                 "r" => self.load(cx),
                 "h" => {
-                    self.hidden = !self.hidden;
+                    self.current_mut().hidden = !self.current().hidden;
                     self.filter(cx)
                 }
                 _ => (),
@@ -191,31 +205,34 @@ impl Browser {
             "f5" => self.load(cx),
             "enter" => {
                 if let Some(i) = self
+                    .current()
                     .selected
-                    .or_else(|| (!self.query.is_empty()).then_some(0))
+                    .or_else(|| (!self.current().query.is_empty()).then_some(0))
                 {
                     self.open(i, cx)
                 }
             }
-            "backspace" if self.query.is_empty() => self.up(cx),
+            "backspace" if self.current().query.is_empty() => self.up(cx),
             "backspace" => {
-                self.query.pop();
+                self.current_mut().query.pop();
                 self.filter(cx)
             }
             "escape" => {
-                self.query.clear();
+                self.current_mut().query.clear();
                 self.filter(cx)
             }
-            "up" | "down" if !self.visible.is_empty() => {
-                let i = self.selected.map_or(0, |i| {
+            "up" | "down" if !self.current().visible.is_empty() => {
+                let i = self.current().selected.map_or(0, |i| {
                     if k.key == "up" {
                         i.saturating_sub(1)
                     } else {
-                        (i + 1).min(self.visible.len() - 1)
+                        (i + 1).min(self.current().visible.len() - 1)
                     }
                 });
-                self.selected = Some(i);
-                self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
+                self.current_mut().selected = Some(i);
+                self.current()
+                    .scroll
+                    .scroll_to_item(i, ScrollStrategy::Nearest);
                 cx.notify();
             }
             _ => {
@@ -224,7 +241,7 @@ impl Browser {
                     .as_ref()
                     .filter(|t| !t.chars().any(char::is_control))
                 {
-                    self.query.push_str(text);
+                    self.current_mut().query.push_str(text);
                     self.filter(cx)
                 }
             }
