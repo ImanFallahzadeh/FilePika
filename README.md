@@ -57,6 +57,20 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
 
+## Command palette and terminal
+
+Click **Commands** in the top bar or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS). Type words from an action name in any order. Try `grid`, `terminal` or `new folder`. Use the arrow keys or mouse wheel to navigate, Enter or a click to run, and Esc to dismiss. The palette searches FilePika actions and leaves the folder filter untouched.
+
+The selection determines which actions appear. Select a ZIP to see extraction commands, or select a folder for **Open selected folder in terminal**.
+
+Press **Ctrl + backtick** to open an external terminal in the active pane's folder. Right-click a folder and choose **Open in Terminal** to start there instead. Terminal actions are unavailable in temporary archive views.
+
+| Platform | Terminal |
+| --- | --- |
+| Windows | Windows PowerShell in a new console without loading a profile |
+| macOS | Terminal.app |
+| Linux | `xdg-terminal-exec`, `x-terminal-emulator`, or an installed GNOME Terminal, Konsole, Xfce Terminal, Kitty, Alacritty or xterm in a standard binary directory |
+
 ## Settings and personalization
 
 Open **Settings** in the sidebar or press **Ctrl+,** (**Cmd+,** on macOS). Changes save automatically. Press Esc or Enter to close the panel.
@@ -202,6 +216,8 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | --- | --- |
 | Choose a folder | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
 | Settings | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
+| Command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
+| Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
 | Move the selection | <kbd>↑</kbd> or <kbd>↓</kbd> |
 | Open the selection or first filtered match | <kbd>Enter</kbd> |

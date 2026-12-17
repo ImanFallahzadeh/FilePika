@@ -1,6 +1,8 @@
 use super::*;
 mod archives;
+mod palette;
 mod properties;
+mod terminal;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
 
@@ -23,6 +25,7 @@ pub(super) struct Operations {
     clipboard: Option<native::Files>,
     system: native::Bridge,
     menu: Option<Point<Pixels>>,
+    palette: Option<palette::Picker>,
     archive: Option<archives::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
@@ -144,6 +147,10 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.ops.palette.is_some() {
+            self.palette_key(e, cx);
+            return;
+        }
         if self.preferences.is_some() {
             cx.stop_propagation();
             if k.key == "escape" || k.key == "enter" {
@@ -181,6 +188,22 @@ impl Workspace {
                 cx.notify();
             }
             return;
+        }
+        if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            let picker = k.modifiers.shift && k.key == "p";
+            let terminal =
+                !k.modifiers.shift && matches!(k.key.as_str(), "`" | "backquote" | "grave");
+            if picker || terminal {
+                cx.stop_propagation();
+                if !e.is_held && self.ops.running.is_none() {
+                    if picker {
+                        self.open_palette(cx)
+                    } else {
+                        self.open_terminal(false, cx)
+                    }
+                }
+                return;
+            }
         }
         if (k.modifiers.control || k.modifiers.platform) && matches!(k.key.as_str(), "," | "comma")
         {
@@ -752,6 +775,9 @@ impl Workspace {
         if folder {
             options.push(("Open in new tab", "Ctrl+Enter", None));
         }
+        if folder || count == 0 {
+            options.push(("Open in Terminal", if folder { "" } else { "Ctrl+`" }, None));
+        }
         let lib = cx.global::<Library>();
         options.push((lib.favorite_action(tab), "Ctrl+Shift+D", None));
         if count == 0 || folder {
@@ -855,6 +881,10 @@ impl Workspace {
                         cx.notify();
                         if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
                             s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "Open in Terminal" {
+                            s.open_terminal(folder, cx);
                             return;
                         }
                         if label == "Properties" {
@@ -984,6 +1014,12 @@ impl Workspace {
                     ),
                 );
         }
+        bar = bar.child(
+            button("commands", "Commands", t)
+                .bg(rgb(t.surface))
+                .text_color(rgb(t.accent))
+                .on_click(cx.listener(|s, _, _, cx| s.open_palette(cx))),
+        );
         for (label, redo, enabled) in [
             ("Undo", false, !self.ops.undo.is_empty()),
             ("Redo", true, !self.ops.redo.is_empty()),
@@ -1051,6 +1087,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.palette.is_some() {
+            return self.palette_card(t, cx);
+        }
         if self.ops.archive.is_some() {
             return self.archive_dialog(t, cx);
         }
