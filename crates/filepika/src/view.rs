@@ -422,6 +422,10 @@ impl Browser {
                     .child("FilePika"),
             )
             .child(places)
+            .child(control(t,"network").flex_shrink_0()
+                .child(icon("M4 4H20V11H4ZM8 8H9M12 11V16M4 16H20M4 16V20M20 16V20M12 16V20",t.accent))
+                .child("Network")
+                .on_click(cx.listener(|_,_,_,cx|cx.emit(PaneEvent::Network))))
             .child(
                 control(t, "split")
                     .flex_shrink_0()

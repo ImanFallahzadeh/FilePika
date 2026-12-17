@@ -57,6 +57,32 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
 
+## Network drives and servers
+
+Open **Network** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), or search for **Network** in the command palette.
+
+**Drives** opens a folder in a regular tab using your operating system's credentials. Choose a mapped Windows drive, a macOS volume or a detected Linux network mount. You can also paste an absolute path such as `\\server\share` on Windows or `/mnt/team` on Linux. Mount or authenticate the share in the OS first if needed. No extra software is required for this mode.
+
+**Server connections** use [rclone](https://rclone.org/downloads/) (tested with 1.76.1). Install it on PATH and restart FilePika. On Windows you can place `rclone.exe` in `%LOCALAPPDATA%\FilePika\bin`. This optional executable is separate from the app. FilePika uses a temporary in-memory remote configuration and does not save passwords to its preferences.
+
+| Protocol | Default port | Connection details |
+| --- | ---: | --- |
+| SFTP | 22 | Verify the server's SSH key and add it to `~/.ssh/known_hosts` first. Supply a password or leave it blank to use your SSH agent. |
+| FTPS | 21 | Explicit TLS with a trusted server certificate. |
+| FTP | 21 | Plain FTP exposes credentials and file contents on the network. Prefer SFTP or FTPS. |
+| SMB | 445 | Enter a hostname, a username such as `DOMAIN\user` and a path such as `share/reports`. |
+
+Enter the host without a URL scheme. Use Tab and Shift+Tab to switch fields and Enter to connect. Double-click a remote folder or click **Open folder** to browse it. Press F5 to refresh. Changing or refreshing the remote folder resets the remote selection.
+
+- **Upload** — Select local files and folders before opening Network. Navigate to the remote destination, check the local count, then click **Upload**.
+- **Download** — Click a remote row to select it. Use checkboxes or Ctrl/Cmd+click to toggle individual items, Shift+click for a range, or Ctrl/Cmd+A for everything in this folder. Click **Download** to copy the selection to the displayed local folder.
+
+Each selected folder keeps its name, subfolders, empty directories and hidden files. Local links and special files are rejected. The status line shows the current top-level item and its position in the batch. **Cancel** or Esc requests cancellation. **Disconnect** clears the session.
+
+FilePika checks for name conflicts before transferring and does not merge existing folders. Downloads are staged together before the final moves, which can partially complete if the filesystem changes. Interrupted uploads may leave completed or partial items on the server. Refresh before retrying. Remote transfers have no Undo.
+
+Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP and SFTP on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
+
 ## Command palette and terminal
 
 Click **Commands** in the top bar or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS). Type words from an action name in any order. Try `grid`, `terminal` or `new folder`. Use the arrow keys or mouse wheel to navigate, Enter or a click to run, and Esc to dismiss. The palette searches FilePika actions and leaves the folder filter untouched.
@@ -217,6 +243,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Choose a folder | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
 | Settings | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 | Command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
+| Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
 | Move the selection | <kbd>↑</kbd> or <kbd>↓</kbd> |
