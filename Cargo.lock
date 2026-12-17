@@ -1579,6 +1579,7 @@ dependencies = [
  "url",
  "windows 0.62.2",
  "x11rb",
+ "zeroize",
 ]
 
 [[package]]
@@ -1590,11 +1591,14 @@ dependencies = [
  "rar-reader",
  "renamore",
  "same-file",
+ "serde",
+ "serde_json",
  "sevenz-rust2",
  "sha2",
  "tar",
  "tempfile",
  "trash",
+ "zeroize",
  "zip",
 ]
 

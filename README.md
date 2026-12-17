@@ -57,6 +57,27 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
 
+## Network drives and servers
+
+Open **Network** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), or search for **Network** in the command palette.
+
+**Drives** opens a folder in a regular tab using your operating system's credentials. Choose a mapped Windows drive, a macOS volume or a detected Linux network mount. You can also paste an absolute path such as `\\server\share` on Windows or `/mnt/team` on Linux. Mount or authenticate the share in the OS first if needed. No extra software is required for this mode.
+
+**Server connections** use [rclone](https://rclone.org/downloads/) (tested with 1.76.1). Install it on PATH and restart FilePika. On Windows you can place `rclone.exe` in `%LOCALAPPDATA%\FilePika\bin`. This optional executable is separate from the app. FilePika uses a temporary in-memory remote configuration and does not save passwords to its preferences.
+
+| Protocol | Default port | Connection details |
+| --- | ---: | --- |
+| SFTP | 22 | Verify the server's SSH key and add it to `~/.ssh/known_hosts` first. Supply a password or leave it blank to use your SSH agent. |
+| FTPS | 21 | Explicit TLS with a trusted server certificate. |
+| FTP | 21 | Plain FTP exposes credentials and file contents on the network. Prefer SFTP or FTPS. |
+| SMB | 445 | Enter a hostname, a username such as `DOMAIN\user` and a path such as `share/reports`. |
+
+Enter the host without a URL scheme. Use Tab and Shift+Tab to switch fields and Enter to connect. In the remote browser, open a folder by clicking its row. Click a file to download it into the displayed local folder. To upload, select one local file before opening Network, then navigate to the remote folder and click **Upload**. Press F5 to refresh.
+
+Transfers in this panel operate on one file at a time and have no Undo. FilePika stages downloads and refuses existing local names. Uploads check for name conflicts before sending data. Concurrent changes and interrupted uploads can leave files on the server. Use **Cancel** or Esc to request cancellation. **Disconnect** clears the session. For multi-file operations, use a mounted drive.
+
+Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP and SFTP on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
+
 ## Command palette and terminal
 
 Click **Commands** in the top bar or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS). Type words from an action name in any order. Try `grid`, `terminal` or `new folder`. Use the arrow keys or mouse wheel to navigate, Enter or a click to run, and Esc to dismiss. The palette searches FilePika actions and leaves the folder filter untouched.
@@ -217,6 +238,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Choose a folder | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
 | Settings | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 | Command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
+| Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
 | Move the selection | <kbd>↑</kbd> or <kbd>↓</kbd> |

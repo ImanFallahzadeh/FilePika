@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy)]
 enum PaletteAction {
     Terminal(bool),
+    Network,
     Settings,
     Split,
     Switch,
@@ -76,6 +77,7 @@ impl Workspace {
                 add("Open selected folder in terminal", "", Terminal(true));
             }
         }
+        add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
         add("Open settings", "Ctrl+,", Settings);
         add("Open folder…", "Ctrl+O", Choose);
         add("New tab", "Ctrl+T", NewTab);
@@ -137,6 +139,7 @@ impl Workspace {
         self.ops.palette = None;
         match action {
             Terminal(selected) => self.open_terminal(selected, cx),
+            Network => self.open_network(cx),
             Settings => self.open_preferences(cx),
             File(cmd) => self.command(cmd, cx),
             Properties => self.show_properties(cx),

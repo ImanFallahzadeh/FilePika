@@ -4,6 +4,7 @@ mod preferences;
 
 pub(super) enum PaneEvent {
     Archive(PathBuf),
+    Network,
     Settings,
     Toggle,
     Switch,
@@ -66,6 +67,7 @@ impl Workspace {
             return;
         };
         match event {
+            PaneEvent::Network => self.open_network(cx),
             PaneEvent::Settings => self.open_preferences(cx),
             PaneEvent::Archive(path) => {
                 self.focus_pane(index, window, cx);

@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod network;
 use renamore::rename_exclusive;
 use std::{
     fs, io,

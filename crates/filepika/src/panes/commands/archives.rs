@@ -27,16 +27,6 @@ pub(super) struct Dialog {
     editing_password: bool,
 }
 
-fn field(text: String) -> Prompt {
-    Prompt {
-        command: Command::New,
-        path: PathBuf::new(),
-        trash_paths: vec![],
-        selection: 0..text.len(),
-        text,
-    }
-}
-
 impl Dialog {
     fn run(self, c: &Control) -> io::Result<Option<tempfile::TempDir>> {
         let source = &self.paths[0];

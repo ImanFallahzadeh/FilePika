@@ -1,5 +1,6 @@
 use super::*;
 mod archives;
+mod network;
 mod palette;
 mod properties;
 mod terminal;
@@ -24,6 +25,7 @@ use theme::Palette;
 pub(super) struct Operations {
     clipboard: Option<native::Files>,
     system: native::Bridge,
+    network: Option<network::Panel>,
     menu: Option<Point<Pixels>>,
     palette: Option<palette::Picker>,
     archive: Option<archives::Dialog>,
@@ -55,6 +57,16 @@ impl Command {
             Self::Rename => "Rename",
             Self::Trash => "Trash",
         }
+    }
+}
+
+fn field(text: String) -> Prompt {
+    Prompt {
+        command: Command::New,
+        path: PathBuf::new(),
+        trash_paths: vec![],
+        selection: 0..text.len(),
+        text,
     }
 }
 
@@ -147,6 +159,10 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.ops.network.is_some() {
+            self.network_key(e, cx);
+            return;
+        }
         if self.ops.palette.is_some() {
             self.palette_key(e, cx);
             return;
@@ -190,6 +206,13 @@ impl Workspace {
             return;
         }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.key == "k" && !k.modifiers.shift {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.open_network(cx);
+                }
+                return;
+            }
             let picker = k.modifiers.shift && k.key == "p";
             let terminal =
                 !k.modifiers.shift && matches!(k.key.as_str(), "`" | "backquote" | "grave");
@@ -406,7 +429,10 @@ impl Workspace {
         clipboard: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.ops.archive.is_some() || archive_source(&parent, cx).is_some() {
+        if self.ops.network.is_some()
+            || self.ops.archive.is_some()
+            || archive_source(&parent, cx).is_some()
+        {
             return;
         }
         let mode = if paths.iter().any(|p| archive_source(p, cx).is_some()) {
@@ -1087,6 +1113,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.network.is_some() {
+            return self.network_card(t, cx);
+        }
         if self.ops.palette.is_some() {
             return self.palette_card(t, cx);
         }
