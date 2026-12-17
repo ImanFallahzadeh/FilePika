@@ -1,0 +1,73 @@
+name: Desktop builds
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows-x64, os: windows-2025, target: x86_64-pc-windows-msvc }
+          - { name: Linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { name: macOS-Apple-Silicon, os: macos-15, target: aarch64-apple-darwin }
+          - { name: macOS-Intel, os: macos-15, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_RELEASE_STRIP: debuginfo
+      PLATFORM: ${{ matrix.name }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Install pinned Rust
+        run: |
+          version=$(tr -d '[:space:]' < rust-toolchain)
+          rustup toolchain install "$version" --profile minimal --target "$TARGET"
+          rustup override set "$version"
+      - name: Compile
+        run: cargo build --locked --release --target "$TARGET" -p filepika
+      - name: Package
+        run: |
+          mkdir out
+          binary="target/$TARGET/release/filepika"
+          case "$RUNNER_OS" in
+            Windows)
+              cp "$binary.exe" out/FilePika-Windows-x64.exe
+              ;;
+            macOS)
+              sh packaging/package.sh macos "$binary"
+              ditto -c -k --keepParent target/release/FilePika.app "out/FilePika-$PLATFORM.zip"
+              ;;
+            Linux)
+              ldd "$binary" | tee dependencies.txt
+              if grep -q "not found" dependencies.txt; then exit 1; fi
+              mkdir FilePika
+              cp "$binary" README.md FilePika/
+              cp -r packaging FilePika/
+              tar -czf out/FilePika-Linux-x64.tar.gz FilePika
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FilePika-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
