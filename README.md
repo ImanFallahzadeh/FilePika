@@ -22,10 +22,11 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Preview files** | Toggle Grid with Ctrl+G and open Preview with Alt+P. Each tab remembers both settings. |
+| **Work with archives** | Compress a selection into ZIP or 7z, browse an archive in a tab, or extract it beside the original. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
-| **Choose a theme** | Start in dark mode or switch to light from the sidebar. FilePika remembers the choice between sessions. |
+| **Personalize FilePika** | Open Settings with Ctrl+, to choose a theme, accent color, list spacing and new tab defaults. |
 
 > [!NOTE]
 > Opening a file hands it to the operating system, which may run a program. Only open files you trust.
@@ -55,6 +56,31 @@ Build on the target OS from the repository root with `cargo build --release --lo
 **macOS** — Run `sh packaging/package.sh macos`, then `open target/release/FilePika.app`. The locally signed bundle includes the Finder and Dock icon. Launch the bundle to see it.
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
+
+## Command palette and terminal
+
+Click **Commands** in the top bar or press **Ctrl+Shift+P** (**Cmd+Shift+P** on macOS). Type words from an action name in any order. Try `grid`, `terminal` or `new folder`. Use the arrow keys or mouse wheel to navigate, Enter or a click to run, and Esc to dismiss. The palette searches FilePika actions and leaves the folder filter untouched.
+
+The selection determines which actions appear. Select a ZIP to see extraction commands, or select a folder for **Open selected folder in terminal**.
+
+Press **Ctrl + backtick** to open an external terminal in the active pane's folder. Right-click a folder and choose **Open in Terminal** to start there instead. Terminal actions are unavailable in temporary archive views.
+
+| Platform | Terminal |
+| --- | --- |
+| Windows | Windows PowerShell in a new console without loading a profile |
+| macOS | Terminal.app |
+| Linux | `xdg-terminal-exec`, `x-terminal-emulator`, or an installed GNOME Terminal, Konsole, Xfce Terminal, Kitty, Alacritty or xterm in a standard binary directory |
+
+## Settings and personalization
+
+Open **Settings** in the sidebar or press **Ctrl+,** (**Cmd+,** on macOS). Changes save automatically. Press Esc or Enter to close the panel.
+
+- **Appearance** applies to both panes immediately. Pick dark or light mode, an orange, blue, mint or violet accent, and standard or compact list spacing. Recursive search keeps space for the parent folder.
+- **Browsing** lets you start in Home, Downloads or Documents. An explicit launch path takes priority. An unavailable startup folder falls back to Home.
+- Choose list or grid, preview visibility and hidden files for new tabs. Existing tabs keep their own view. Saved bookmarks restore their own hidden-file setting.
+- Turn off **Record recent files** to stop adding new entries. Use **Clear** in Recent files to remove existing history.
+
+Preferences live in `FilePika/settings.json` under the user configuration directory. FilePika imports the previous theme when no settings file exists. **Reset to defaults** restores the original preferences, including recording recent files, and preserves favorites, bookmarks and history.
 
 ## Favorites, bookmarks and recent files
 
@@ -106,6 +132,18 @@ Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selectio
 - **Cut and paste.** Windows exchanges the preferred move effect with Explorer. On macOS and Linux, FilePika tracks its own cut selection and offers file copies to other applications. File lists copied in other apps are imported as copies on those platforms. If publishing fails, a status message indicates that the selection is available only inside FilePika.
 - **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
 - **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
+
+## Archives
+
+| Action | How to use it |
+| --- | --- |
+| Create ZIP or 7z | Select one or more files or folders, right-click **Compress…**, and type a name ending in `.zip` or `.7z`. Press Tab to add an optional password. ZIP names stay visible. Password-protected 7z archives also encrypt names. |
+| Browse | Open a ZIP, 7z, unencrypted RAR, TAR, TAR.GZ or TGZ file. Enter a password if needed and press Enter. Preview items in the read-only tab, copy them or drag them to another pane. |
+| Extract | Right-click **Extract here** for the current directory or **Extract to…** for a new folder beside the archive. Existing items are never overwritten. |
+
+Browsing unpacks a temporary copy on disk, including decrypted contents. FilePika keeps it until app exit so clipboard paths remain usable. The unpacked size limit is 2 GiB for browsing and 16 GiB for extraction, with up to 100,000 entries. RAR support depends on the compression method. Split archives and links are unsupported.
+
+Use **Cancel** or Esc during processing. FilePika stages output before publishing it. **Extract here** checks names first, but a filesystem error during the final moves can leave some items in place. Archive creation and extraction have no Undo.
 
 ## File operations
 
@@ -177,6 +215,9 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Action | Shortcut |
 | --- | --- |
 | Choose a folder | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
+| Settings | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
+| Command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
+| Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
 | Move the selection | <kbd>↑</kbd> or <kbd>↓</kbd> |
 | Open the selection or first filtered match | <kbd>Enter</kbd> |
@@ -200,7 +241,7 @@ Changes made by other apps appear after a refresh. Filtering only searches the c
 | [Panes](crates/filepika/src/panes.rs) | Split view, focus routing and shared sidebar |
 | [Tabs](crates/filepika/src/tabs.rs) | Per-tab state, switching, closing and reopening folders |
 | [View](crates/filepika/src/view.rs) | GPUI sidebar, breadcrumbs, virtualized rows and interaction tests |
-| [Theme](crates/filepika/src/theme.rs) | Dark and light palettes and the saved preference |
+| [Theme](crates/filepika/src/theme.rs) and [settings](crates/filepika/src/settings.rs) | Color palettes, browsing defaults and preference storage |
 
 FilePika reads each directory in the background and displays the results after sorting. If you navigate away during a scan, an older result cannot replace the new folder. GPUI renders only the visible rows, while the full listing stays in memory for filtering.
 

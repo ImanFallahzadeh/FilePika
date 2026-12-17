@@ -7,12 +7,37 @@ use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
 mod library;
+use filepika_core::operations::archive;
+#[derive(Default)]
+struct ArchiveViews(Vec<(tempfile::TempDir, PathBuf)>);
+impl Global for ArchiveViews {}
+fn archive_source<'a>(path: &std::path::Path, cx: &'a App) -> Option<&'a std::path::Path> {
+    cx.try_global::<ArchiveViews>()?
+        .0
+        .iter()
+        .find(|(temp, _)| path.starts_with(temp.path()))
+        .map(|(_, source)| source.as_path())
+}
+
+fn display_path<'a>(path: &'a std::path::Path, cx: &'a App) -> &'a std::path::Path {
+    if let Some(source) = archive_source(path, cx)
+        && !path
+            .parent()
+            .is_some_and(|p| archive_source(p, cx).is_some())
+    {
+        return source;
+    }
+    path
+}
+
 mod native;
 use library::{Library, Saved, Section};
 mod panes;
 mod tabs;
 use panes::{PaneEvent, Workspace};
+mod settings;
 mod theme;
+use settings::Settings;
 use tabs::Tab;
 mod preview;
 mod view;
@@ -34,6 +59,14 @@ impl Browser {
             cx.set_global(Library::load());
         }
         cx.observe_global::<Library>(|_, cx| cx.notify()).detach();
+        if cx.try_global::<Settings>().is_none() {
+            cx.set_global(Settings::default());
+        }
+        cx.observe_global::<Settings>(|b, cx| {
+            b.theme = cx.global::<Settings>().theme;
+            cx.notify()
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let places: Vec<_> = [
@@ -52,9 +85,9 @@ impl Browser {
             split: false,
             media: Default::default(),
             focus,
-            theme: theme::Theme::load(),
+            theme: cx.global::<Settings>().theme,
             places,
-            tabs: vec![Tab::new(0, path)],
+            tabs: vec![Tab::new(0, path, cx)],
             active: 0,
             next_id: 1,
             closed: vec![],
@@ -74,7 +107,7 @@ impl Browser {
         }
     }
     fn up(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = self.current().history.current().parent() {
+        if let Some(p) = display_path(self.current().history.current(), cx).parent() {
             self.visit(p.to_owned(), cx)
         }
     }
@@ -230,7 +263,14 @@ impl Browser {
             self.visit(path, cx);
             return;
         }
-        self.launch_file(path, cx);
+        if archive_source(&path, cx).is_some() {
+            self.current_mut().preview = true;
+            cx.notify();
+        } else if archive::Format::detect(&path).is_some() {
+            cx.emit(PaneEvent::Archive(path));
+        } else {
+            self.launch_file(path, cx);
+        }
     }
     fn launch_file(&self, path: PathBuf, cx: &mut Context<Self>) {
         self.launch_with(path, |p| open::that(p), cx)
@@ -410,13 +450,16 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    let prefs = Settings::load();
     let path = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
+        .or_else(|| prefs.start_path())
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."));
     let path = std::path::absolute(&path).unwrap_or(path);
     gpui_platform::application().run(move |cx| {
+        cx.set_global(prefs);
         let bounds = Bounds::centered(None, size(px(1040.), px(680.)), cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

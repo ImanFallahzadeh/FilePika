@@ -1,5 +1,8 @@
 use super::*;
+mod archives;
+mod palette;
 mod properties;
+mod terminal;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
 
@@ -22,6 +25,8 @@ pub(super) struct Operations {
     clipboard: Option<native::Files>,
     system: native::Bridge,
     menu: Option<Point<Pixels>>,
+    palette: Option<palette::Picker>,
+    archive: Option<archives::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
     running: Option<Active>,
@@ -142,12 +147,28 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.ops.palette.is_some() {
+            self.palette_key(e, cx);
+            return;
+        }
+        if self.preferences.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" || k.key == "enter" {
+                self.preferences = None;
+                cx.notify();
+            }
+            return;
+        }
         if self.ops.menu.take().is_some() {
             cx.notify();
             if k.key == "escape" {
                 cx.stop_propagation();
                 return;
             }
+        }
+        if self.ops.archive.is_some() {
+            self.archive_keys(e, cx);
+            return;
         }
         if let Some(prompt) = &mut self.ops.prompt {
             cx.stop_propagation();
@@ -165,6 +186,30 @@ impl Workspace {
             if matches!(k.key.as_str(), "escape" | "enter") && !e.is_held {
                 self.ops.properties = None;
                 cx.notify();
+            }
+            return;
+        }
+        if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            let picker = k.modifiers.shift && k.key == "p";
+            let terminal =
+                !k.modifiers.shift && matches!(k.key.as_str(), "`" | "backquote" | "grave");
+            if picker || terminal {
+                cx.stop_propagation();
+                if !e.is_held && self.ops.running.is_none() {
+                    if picker {
+                        self.open_palette(cx)
+                    } else {
+                        self.open_terminal(false, cx)
+                    }
+                }
+                return;
+            }
+        }
+        if (k.modifiers.control || k.modifiers.platform) && matches!(k.key.as_str(), "," | "comma")
+        {
+            cx.stop_propagation();
+            if !e.is_held && self.ops.running.is_none() {
+                self.open_preferences(cx);
             }
             return;
         }
@@ -243,6 +288,16 @@ impl Workspace {
         cx.notify();
         let tab = self.panes[self.active].read(cx).current();
         let parent = tab.history.current().to_owned();
+        if cmd != Command::Copy
+            && (archive_source(&parent, cx).is_some()
+                || tab
+                    .selected_paths()
+                    .iter()
+                    .any(|p| archive_source(p, cx).is_some()))
+        {
+            self.ops.status = "Read-only archive".into();
+            return;
+        }
         if cmd == Command::Paste {
             match self.ops.system.paste(&self.ops.clipboard) {
                 Ok(Some((sources, mode))) => {
@@ -351,6 +406,14 @@ impl Workspace {
         clipboard: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.ops.archive.is_some() || archive_source(&parent, cx).is_some() {
+            return;
+        }
+        let mode = if paths.iter().any(|p| archive_source(p, cx).is_some()) {
+            Transfer::Copy
+        } else {
+            mode
+        };
         let jobs = paths
             .into_iter()
             .map(|source| Operation::Paste {
@@ -431,6 +494,20 @@ impl Workspace {
         )
     }
 
+    fn poll_progress(control: &Arc<Control>, cx: &mut Context<Self>) {
+        let weak = Arc::downgrade(control);
+        cx.spawn(async move |this, cx| {
+            while weak.strong_count() > 0 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(80))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
     fn run(
         &mut self,
         jobs: Batch,
@@ -462,18 +539,7 @@ impl Workspace {
         }
         .into();
         cx.notify();
-        let weak = Arc::downgrade(&control);
-        cx.spawn(async move |this, cx| {
-            while weak.strong_count() > 0 {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(80))
-                    .await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        Self::poll_progress(&control, cx);
         let task = cx.background_spawn(async move {
             let mut completed = 0;
             let mut inverse = vec![];
@@ -709,6 +775,9 @@ impl Workspace {
         if folder {
             options.push(("Open in new tab", "Ctrl+Enter", None));
         }
+        if folder || count == 0 {
+            options.push(("Open in Terminal", if folder { "" } else { "Ctrl+`" }, None));
+        }
         let lib = cx.global::<Library>();
         options.push((lib.favorite_action(tab), "Ctrl+Shift+D", None));
         if count == 0 || folder {
@@ -748,11 +817,27 @@ impl Workspace {
             options.push(("Properties", "Alt+Enter", None));
         }
         options.push(("Refresh", "F5", None));
+        if archive_source(tab.history.current(), cx).is_some() {
+            options.retain(|(label, _, _)| {
+                matches!(
+                    *label,
+                    "Open" | "Open in new tab" | "Copy" | "Select all" | "Properties" | "Refresh"
+                )
+            });
+        } else if count > 0 {
+            if !folder && count == 1 && archive::Format::detect(&tab.selected_paths()[0]).is_some()
+            {
+                options.push(("Extract here", "", None));
+                options.push(("Extract to…", "", None));
+            }
+            options.push(("Compress…", "ZIP / 7z", None));
+        }
         let size = window.viewport_size();
+        let height = ((f32::from(size.height) - 24.) / options.len() as f32).clamp(20., 34.);
         let left = pos.x.min(size.width - px(286.)).max(px(0.));
         let top = pos
             .y
-            .min(size.height - px(34. * options.len() as f32 + 24.))
+            .min(size.height - px(height * options.len() as f32 + 24.))
             .max(px(0.));
         let mut menu = div()
             .absolute()
@@ -778,7 +863,7 @@ impl Workspace {
                 div()
                     .id(("menu", index))
                     .debug_selector(|| format!("menu-{label}"))
-                    .h(px(34.))
+                    .h(px(height))
                     .px_3()
                     .rounded_md()
                     .flex()
@@ -794,6 +879,14 @@ impl Workspace {
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.ops.menu = None;
                         cx.notify();
+                        if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
+                            s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "Open in Terminal" {
+                            s.open_terminal(folder, cx);
+                            return;
+                        }
                         if label == "Properties" {
                             s.show_properties(cx);
                             return;
@@ -862,6 +955,8 @@ impl Workspace {
                     view::bytes(p.size),
                     p.bytes.saturating_mul(100) / p.size
                 )
+            } else if p.bytes > 0 {
+                view::bytes(p.bytes)
             } else {
                 String::new()
             };
@@ -919,6 +1014,12 @@ impl Workspace {
                     ),
                 );
         }
+        bar = bar.child(
+            button("commands", "Commands", t)
+                .bg(rgb(t.surface))
+                .text_color(rgb(t.accent))
+                .on_click(cx.listener(|s, _, _, cx| s.open_palette(cx))),
+        );
         for (label, redo, enabled) in [
             ("Undo", false, !self.ops.undo.is_empty()),
             ("Redo", true, !self.ops.redo.is_empty()),
@@ -986,6 +1087,12 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.palette.is_some() {
+            return self.palette_card(t, cx);
+        }
+        if self.ops.archive.is_some() {
+            return self.archive_dialog(t, cx);
+        }
         if self.ops.properties.is_some() {
             return self.properties_card(t, cx);
         }

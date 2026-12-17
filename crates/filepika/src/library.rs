@@ -166,6 +166,9 @@ impl Library {
         self.save();
     }
     pub fn record(path: PathBuf, cx: &mut App) {
+        if cx.try_global::<Settings>().is_some_and(|s| s.private) {
+            return;
+        }
         let lib = cx.global_mut::<Self>();
         lib.recent.retain(|e| e.path != path);
         lib.recent.insert(0, Saved::item(path, false));
@@ -247,10 +250,16 @@ impl Tab {
 }
 impl Browser {
     pub fn toggle_favorites(&self, cx: &mut Context<Self>) {
+        if archive_source(self.current().history.current(), cx).is_some() {
+            return;
+        }
         cx.global_mut::<Library>()
             .toggle_favorites(self.current().favorite_targets());
     }
     pub fn toggle_bookmark(&self, cx: &mut Context<Self>) {
+        if archive_source(self.current().history.current(), cx).is_some() {
+            return;
+        }
         cx.global_mut::<Library>()
             .toggle_bookmark(Saved::bookmark(self.current()));
     }
@@ -266,7 +275,8 @@ impl Browser {
             return;
         }
         if new_tab {
-            self.tabs.push(Tab::new(self.next_id, item.path.clone()));
+            self.tabs
+                .push(Tab::new(self.next_id, item.path.clone(), cx));
             self.next_id += 1;
             self.active = self.tabs.len() - 1;
         }
