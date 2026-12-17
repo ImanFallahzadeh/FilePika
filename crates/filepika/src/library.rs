@@ -247,10 +247,16 @@ impl Tab {
 }
 impl Browser {
     pub fn toggle_favorites(&self, cx: &mut Context<Self>) {
+        if archive_source(self.current().history.current(), cx).is_some() {
+            return;
+        }
         cx.global_mut::<Library>()
             .toggle_favorites(self.current().favorite_targets());
     }
     pub fn toggle_bookmark(&self, cx: &mut Context<Self>) {
+        if archive_source(self.current().history.current(), cx).is_some() {
+            return;
+        }
         cx.global_mut::<Library>()
             .toggle_bookmark(Saved::bookmark(self.current()));
     }

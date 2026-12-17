@@ -7,6 +7,29 @@ use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
 mod library;
+use filepika_core::operations::archive;
+#[derive(Default)]
+struct ArchiveViews(Vec<(tempfile::TempDir, PathBuf)>);
+impl Global for ArchiveViews {}
+fn archive_source<'a>(path: &std::path::Path, cx: &'a App) -> Option<&'a std::path::Path> {
+    cx.try_global::<ArchiveViews>()?
+        .0
+        .iter()
+        .find(|(temp, _)| path.starts_with(temp.path()))
+        .map(|(_, source)| source.as_path())
+}
+
+fn display_path<'a>(path: &'a std::path::Path, cx: &'a App) -> &'a std::path::Path {
+    if let Some(source) = archive_source(path, cx)
+        && !path
+            .parent()
+            .is_some_and(|p| archive_source(p, cx).is_some())
+    {
+        return source;
+    }
+    path
+}
+
 mod native;
 use library::{Library, Saved, Section};
 mod panes;
@@ -74,7 +97,7 @@ impl Browser {
         }
     }
     fn up(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = self.current().history.current().parent() {
+        if let Some(p) = display_path(self.current().history.current(), cx).parent() {
             self.visit(p.to_owned(), cx)
         }
     }
@@ -230,7 +253,14 @@ impl Browser {
             self.visit(path, cx);
             return;
         }
-        self.launch_file(path, cx);
+        if archive_source(&path, cx).is_some() {
+            self.current_mut().preview = true;
+            cx.notify();
+        } else if archive::Format::detect(&path).is_some() {
+            cx.emit(PaneEvent::Archive(path));
+        } else {
+            self.launch_file(path, cx);
+        }
     }
     fn launch_file(&self, path: PathBuf, cx: &mut Context<Self>) {
         self.launch_with(path, |p| open::that(p), cx)

@@ -22,6 +22,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Preview files** | Toggle Grid with Ctrl+G and open Preview with Alt+P. Each tab remembers both settings. |
+| **Work with archives** | Compress a selection into ZIP or 7z, browse an archive in a tab, or extract it beside the original. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
@@ -106,6 +107,18 @@ Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selectio
 - **Cut and paste.** Windows exchanges the preferred move effect with Explorer. On macOS and Linux, FilePika tracks its own cut selection and offers file copies to other applications. File lists copied in other apps are imported as copies on those platforms. If publishing fails, a status message indicates that the selection is available only inside FilePika.
 - **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
 - **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
+
+## Archives
+
+| Action | How to use it |
+| --- | --- |
+| Create ZIP or 7z | Select one or more files or folders, right-click **Compress…**, and type a name ending in `.zip` or `.7z`. Press Tab to add an optional password. ZIP names stay visible. Password-protected 7z archives also encrypt names. |
+| Browse | Open a ZIP, 7z, unencrypted RAR, TAR, TAR.GZ or TGZ file. Enter a password if needed and press Enter. Preview items in the read-only tab, copy them or drag them to another pane. |
+| Extract | Right-click **Extract here** for the current directory or **Extract to…** for a new folder beside the archive. Existing items are never overwritten. |
+
+Browsing unpacks a temporary copy on disk, including decrypted contents. FilePika keeps it until app exit so clipboard paths remain usable. The unpacked size limit is 2 GiB for browsing and 16 GiB for extraction, with up to 100,000 entries. RAR support depends on the compression method. Split archives and links are unsupported.
+
+Use **Cancel** or Esc during processing. FilePika stages output before publishing it. **Extract here** checks names first, but a filesystem error during the final moves can leave some items in place. Archive creation and extraction have no Undo.
 
 ## File operations
 

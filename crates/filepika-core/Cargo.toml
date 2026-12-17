@@ -11,3 +11,8 @@ same-file = "1"
 trash = "5.4.2"
 sha2 = "0.11"
 jiff = "0.2"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2", "aes-crypto"] }
+sevenz-rust2 = { version = "0.28", features = ["deflate"] }
+rar-reader = "0.1"
+flate2 = "1"
+tar = "0.4"

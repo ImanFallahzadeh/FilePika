@@ -2,6 +2,7 @@ use super::*;
 mod commands;
 
 pub(super) enum PaneEvent {
+    Archive(PathBuf),
     Toggle,
     Switch,
     OpenOther(PathBuf),
@@ -75,6 +76,10 @@ impl Workspace {
             return;
         };
         match event {
+            PaneEvent::Archive(path) => {
+                self.focus_pane(index, window, cx);
+                self.browse_archive(path.clone(), cx);
+            }
             PaneEvent::Menu(pos) => {
                 self.focus_pane(index, window, cx);
                 self.show_menu(*pos, cx);

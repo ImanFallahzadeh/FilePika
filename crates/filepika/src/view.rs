@@ -101,7 +101,7 @@ impl Browser {
         for (i, tab) in self.tabs.iter().enumerate().skip(start).take(capacity) {
             let active = i == self.active;
             let path = tab.history.current();
-            let name = path
+            let name = display_path(path, cx)
                 .file_name()
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
@@ -480,14 +480,16 @@ impl Browser {
         }
         let path = self.current().history.current();
         let mut trail = row().flex_1().min_w_0().overflow_hidden().mx_2().gap_1();
+        let mounted = archive_source(path, cx).is_some();
         let mut parts = path
             .ancestors()
+            .take_while(|p| !mounted || archive_source(p, cx).is_some())
             .take(if self.split { 1 } else { 3 })
             .collect::<Vec<_>>();
         parts.reverse();
         for (i, part) in parts.into_iter().enumerate() {
             let dest = part.to_owned();
-            let label = part
+            let label = display_path(part, cx)
                 .file_name()
                 .unwrap_or(part.as_os_str())
                 .to_string_lossy()
@@ -928,7 +930,7 @@ impl Render for Browser {
             * ((window.viewport_size().height / px(if grid { 132. } else { 42. })) as usize + 6);
         let panel = preview.then(|| self.preview_panel(side, cx));
         let path = self.current().history.current();
-        let title = path
+        let title = display_path(path, cx)
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
@@ -1196,6 +1198,23 @@ impl Render for Browser {
             .flex_col()
             .min_w_0()
             .when(recursive, |el| el.child(search_help))
+            .when_some(
+                archive_source(self.current().history.current(), cx),
+                |el, path| {
+                    el.child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .text_sm()
+                            .truncate()
+                            .text_color(rgb(t.accent))
+                            .child(format!(
+                                "{}  ·  Read-only archive  ·  Copy or drag files out",
+                                path.file_name().unwrap_or_default().to_string_lossy()
+                            )),
+                    )
+                },
+            )
             .child(sort_bar)
             .when_some(self.current().error.clone(), |el, e| {
                 el.child(div().px_3().py_2().text_color(rgb(t.error)).child(e))
