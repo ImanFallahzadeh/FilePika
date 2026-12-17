@@ -35,7 +35,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch feature/advanced-search-sorting-properties https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/favorites-bookmarks-recents https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -55,6 +55,20 @@ Build on the target OS from the repository root with `cargo build --release --lo
 **macOS** — Run `sh packaging/package.sh macos`, then `open target/release/FilePika.app`. The locally signed bundle includes the Finder and Dock icon. Launch the bundle to see it.
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
+
+## Favorites, bookmarks and recent files
+
+The sidebar is shared across tabs and panes. Click a section heading to collapse it. Click a saved folder to open it in the active pane or Ctrl+click to open it in a new tab.
+
+| Section | How to use it |
+| --- | --- |
+| Favorites | Select files or folders and press **Ctrl+Shift+D** or use the right-click menu. With nothing selected, this toggles the current folder. A mixed selection adds any missing favorites. Repeat to remove the group. |
+| Bookmarks | Press **Ctrl+D** or click the bookmark icon by the path to save the current folder, filter, search mode and hidden-file setting. Repeat to remove the bookmark. Right-click a folder to bookmark it directly. |
+| Recent files | The last 20 files handed off successfully to the operating system appear newest first. The sidebar shows four at a time until you click **Show all**. Previews and folder visits are excluded. |
+
+Click **×** beside an entry to remove its shortcut. **Clear** removes the recent history only. Neither action changes the files. FilePika tracks renames and moves made within the app, including changes to parent folders. Moving items to Trash removes their shortcuts. External changes can leave stale shortcuts.
+
+These lists are saved locally in plain text in `FilePika/library.json` under the current user's local data directory. This includes file paths and bookmarked search terms.
 
 ## Search, sorting and properties
 

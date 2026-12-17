@@ -1520,6 +1520,8 @@ dependencies = [
  "gpui_platform",
  "image",
  "open",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

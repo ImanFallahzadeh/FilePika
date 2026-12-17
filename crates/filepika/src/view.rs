@@ -2,6 +2,9 @@ use super::*;
 use theme::{Palette, Theme};
 const SUN: &str = "M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.5 6.5M17.5 17.5L19 19M19 5L17.5 6.5M5 19L6.5 17.5";
 const MOON: &str = "M21 14A9 9 0 0 1 10 3A9 9 0 1 0 21 14Z";
+const BOOKMARK: &str = "M6 4Q6 3 7 3H17Q18 3 18 4V21L12 16L6 21Z";
+const STAR: &str = "M12 3L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z";
+const CLOCK: &str = "M3 12A9 9 0 1 0 12 3A9 9 0 0 0 3 12M12 7V12L16 14";
 const SEARCH: &str = "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21";
 const EYE: &str = "M2 12Q12 -2 22 12Q12 26 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12";
 fn icon(path: &str, color: u32) -> Svg {
@@ -161,6 +164,168 @@ impl Browser {
                 })),
         )
     }
+    fn saved_section(&self, section: Section, t: Palette, cx: &mut Context<Self>) -> Div {
+        let (title, shape, color, action) = match section {
+            Section::Favorites => ("Favorites", STAR, 0xe8a338, "favorite-selection"),
+            Section::Bookmarks => ("Bookmarks", BOOKMARK, t.blue, "bookmark-view"),
+            Section::Recent => ("Recent files", CLOCK, t.mint, "clear-recents"),
+        };
+        let library = cx.global::<Library>();
+        let items = library.items(section);
+        let collapsed = library.collapsed[section as usize];
+        let recent = section == Section::Recent;
+        let header = row()
+            .h(px(32.))
+            .px_1()
+            .child(
+                row()
+                    .id(title)
+                    .debug_selector(move || title.into())
+                    .flex_1()
+                    .cursor_pointer()
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .hover(move |el| el.text_color(rgb(t.text)))
+                    .child(icon(shape, color).size(px(15.)))
+                    .child(title)
+                    .child(
+                        icon(
+                            if collapsed {
+                                "M9 6L15 12L9 18"
+                            } else {
+                                "M6 9L12 15L18 9"
+                            },
+                            t.muted,
+                        )
+                        .size(px(12.)),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let state = &mut cx.global_mut::<Library>().collapsed[section as usize];
+                        *state = !*state;
+                    })),
+            )
+            .when(!recent || !items.is_empty(), |el| {
+                el.child(
+                    control(t, action)
+                        .px_1()
+                        .h(px(24.))
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .when(recent, |el| el.child("Clear"))
+                        .when(!recent, |el| {
+                            el.child(icon("M5 12H19M12 5V19", t.muted).size(px(16.)))
+                        })
+                        .on_click(cx.listener(move |s, _, _, cx| match section {
+                            Section::Favorites => s.toggle_favorites(cx),
+                            Section::Bookmarks => s.toggle_bookmark(cx),
+                            Section::Recent => cx.global_mut::<Library>().clear_recent(),
+                        })),
+                )
+            });
+        let mut group = div().mb_1().child(header);
+        if collapsed {
+            return group;
+        }
+        const PREVIEW_COUNT: usize = 4;
+        let expanded = library.show_all_recent;
+        let visible = if recent && !expanded {
+            PREVIEW_COUNT
+        } else {
+            items.len()
+        };
+        for (i, entry) in items.iter().take(visible).enumerate() {
+            let target = entry.clone();
+            let remove = entry.clone();
+            let active = entry.folder
+                && entry.path == self.current().history.current()
+                && (section != Section::Bookmarks || entry == &Saved::bookmark(self.current()));
+            let file_icon = if entry.recursive || !entry.query.is_empty() {
+                SEARCH
+            } else if entry.folder {
+                FOLDER
+            } else {
+                FILE
+            };
+            let parent = entry
+                .path
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            group = group.child(
+                row()
+                    .rounded_md()
+                    .px_1()
+                    .gap_1()
+                    .when(active, |el| el.bg(rgb(t.active)))
+                    .child(
+                        row()
+                            .id((title, i))
+                            .debug_selector(move || format!("{title}-{i}"))
+                            .h(px(43.))
+                            .flex_1()
+                            .min_w_0()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(move |el| el.bg(rgb(t.hover)))
+                            .child(
+                                icon(file_icon, if active { t.accent } else { t.muted })
+                                    .size(px(15.)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .child(div().truncate().child(entry.name()))
+                                    .child(div().truncate().text_color(rgb(t.muted)).child(parent)),
+                            )
+                            .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
+                                w.focus(&s.focus, cx);
+                                s.open_saved(
+                                    section,
+                                    &target,
+                                    e.modifiers().control || e.modifiers().platform,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id((action, i))
+                            .debug_selector(move || format!("remove-{title}-{i}"))
+                            .size(px(19.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .rounded_md()
+                            .hover(move |el| el.bg(rgb(t.hover)))
+                            .child(icon("M6 6L18 18M6 18L18 6", t.muted).size(px(13.)))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.global_mut::<Library>().remove(section, &remove)
+                            })),
+                    ),
+            );
+        }
+        if recent && items.len() > PREVIEW_COUNT {
+            group = group.child(
+                control(t, "more-recent")
+                    .text_xs()
+                    .text_color(rgb(t.accent))
+                    .child(if expanded {
+                        "Show less".to_owned()
+                    } else {
+                        format!("Show all {}", items.len())
+                    })
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.global_mut::<Library>().show_all_recent = !expanded
+                    })),
+            );
+        }
+        group
+    }
+
     pub(super) fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let dark = self.theme == Theme::Dark;
         let root = self.current().history.current().ancestors().last().unwrap();
@@ -174,8 +339,15 @@ impl Browser {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .when_some(cx.global::<Library>().warning.clone(), |el, message| {
+                el.child(div().text_color(rgb(t.error)).text_xs().child(message))
+            })
+            .child(self.saved_section(Section::Favorites, t, cx))
+            .child(self.saved_section(Section::Bookmarks, t, cx))
+            .child(self.saved_section(Section::Recent, t, cx))
             .child(
                 div()
+                    .mt_3()
                     .text_xs()
                     .text_color(rgb(t.muted))
                     .px_3()
@@ -347,6 +519,17 @@ impl Browser {
                 .on_click(cx.listener(|s, _, _, cx| s.up(cx))),
         )
         .child(trail)
+        .child({
+            let saved = cx
+                .global::<Library>()
+                .items(Section::Bookmarks)
+                .contains(&Saved::bookmark(self.current()));
+            control(t, "bookmark")
+                .px_2()
+                .when(saved, |el| el.bg(rgb(t.active)))
+                .child(icon(BOOKMARK, if saved { t.accent } else { t.muted }))
+                .on_click(cx.listener(|s, _, _, cx| s.toggle_bookmark(cx)))
+        })
         .child(
             control(t, "refresh")
                 .px_2()

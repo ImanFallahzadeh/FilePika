@@ -6,6 +6,8 @@ use filepika_core::{
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
+mod library;
+use library::{Library, Saved, Section};
 mod panes;
 mod tabs;
 use panes::{PaneEvent, Workspace};
@@ -27,6 +29,10 @@ struct Browser {
 
 impl Browser {
     fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if cx.try_global::<Library>().is_none() {
+            cx.set_global(Library::load());
+        }
+        cx.observe_global::<Library>(|_, cx| cx.notify()).detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let places: Vec<_> = [
@@ -223,10 +229,32 @@ impl Browser {
             self.visit(path, cx);
             return;
         }
+        self.launch_file(path, cx);
+    }
+    fn launch_file(&self, path: PathBuf, cx: &mut Context<Self>) {
+        self.launch_with(path, |p| open::that(p), cx)
+    }
+    fn launch_with(
+        &self,
+        path: PathBuf,
+        launch: impl FnOnce(&std::path::Path) -> std::io::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let key = (self.current().id, self.current().generation);
-        let task = cx.background_spawn(async move { open::that(path) });
-        cx.spawn(async move |this, cx| {
-            if let Err(e) = task.await {
+        let task = cx.background_spawn(async move {
+            if !path.is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "File is missing or inaccessible.",
+                ));
+            }
+            launch(&path).map(|_| path)
+        });
+        cx.spawn(async move |this, cx| match task.await {
+            Ok(path) => {
+                cx.update(|cx| Library::record(path, cx));
+            }
+            Err(e) => {
                 let _ = this.update(cx, |s, cx| {
                     if let Some(tab) = s.request_tab(key) {
                         tab.error = Some(e.to_string());
@@ -301,6 +329,8 @@ impl Browser {
                 }
                 "l" if k.modifiers.shift => self.toggle_theme(cx),
                 "f" => self.toggle_search(cx),
+                "d" if !event.is_held && k.modifiers.shift => self.toggle_favorites(cx),
+                "d" if !event.is_held => self.toggle_bookmark(cx),
                 "g" => self.toggle_grid(cx),
                 "o" => self.choose(cx),
                 "r" => self.load(cx),

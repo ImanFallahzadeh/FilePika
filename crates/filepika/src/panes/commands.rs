@@ -596,6 +596,9 @@ impl Workspace {
                 self.ops.clipboard = None
             }
         }
+        if !moves.is_empty() || !removed.is_empty() {
+            cx.global_mut::<Library>().reconcile(&moves, &removed);
+        }
         for pane in &self.panes {
             pane.update(cx, |b, cx| {
                 for i in 0..b.tabs.len() {
@@ -659,6 +662,22 @@ impl Workspace {
         if folder {
             options.push(("Open in new tab", "Ctrl+Enter", None));
         }
+        let lib = cx.global::<Library>();
+        options.push((lib.favorite_action(tab), "Ctrl+Shift+D", None));
+        if count == 0 || folder {
+            let target = if folder {
+                let entry = &tab.listing.entries[tab.visible[tab.selected.unwrap()]];
+                Saved::item(entry.path.clone(), true)
+            } else {
+                Saved::bookmark(tab)
+            };
+            let label = if lib.items(Section::Bookmarks).contains(&target) {
+                "Remove bookmark"
+            } else {
+                "Bookmark folder"
+            };
+            options.push((label, if folder { "" } else { "Ctrl+D" }, None));
+        }
         if count > 0 {
             options.extend([
                 ("Copy", "Ctrl+C", Some(Command::Copy)),
@@ -681,7 +700,7 @@ impl Workspace {
         }
         options.push(("Refresh", "F5", None));
         let size = window.viewport_size();
-        let left = pos.x.min(size.width - px(246.)).max(px(0.));
+        let left = pos.x.min(size.width - px(286.)).max(px(0.));
         let top = pos
             .y
             .min(size.height - px(34. * options.len() as f32 + 24.))
@@ -690,7 +709,7 @@ impl Workspace {
             .absolute()
             .left(left)
             .top(top)
-            .w(px(240.))
+            .w(px(280.))
             .flex()
             .flex_col()
             .p_1()
@@ -736,6 +755,21 @@ impl Workspace {
                         }
                         s.panes[s.active].update(cx, |b, cx| {
                             match label {
+                                "Add to favorites" | "Remove from favorites" => {
+                                    b.toggle_favorites(cx)
+                                }
+                                "Bookmark folder" | "Remove bookmark" if folder => {
+                                    let tab = b.current();
+                                    if let Some(i) = tab.selected {
+                                        let item = &tab.listing.entries[tab.visible[i]];
+                                        if item.folder {
+                                            cx.global_mut::<Library>().toggle_bookmark(
+                                                Saved::item(item.path.clone(), true),
+                                            );
+                                        }
+                                    }
+                                }
+                                "Bookmark folder" | "Remove bookmark" => b.toggle_bookmark(cx),
                                 "Select all" => b.current_mut().select_all(),
                                 "Refresh" => b.load(cx),
                                 "Open" => {
