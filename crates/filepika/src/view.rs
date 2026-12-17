@@ -70,6 +70,15 @@ const PLACE_ICONS: [&str; 8] = [
 ];
 
 impl Browser {
+    fn row_height(&self, cx: &App) -> f32 {
+        if self.current().recursive {
+            46.
+        } else if cx.global::<Settings>().compact {
+            34.
+        } else {
+            42.
+        }
+    }
     fn tab_bar(&self, t: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
         let n = self.tabs.len();
         let available = f32::from(window.viewport_size().width) - 196.;
@@ -445,7 +454,9 @@ impl Browser {
                     .on_click(cx.listener(|s, _, _, cx| s.choose(cx))),
             )
             .child(
-                div().border_t_1().border_color(rgb(t.line)).py_3().child(
+                div().border_t_1().border_color(rgb(t.line)).py_2()
+                .child(control(t,"settings").gap_3().child(icon("M4 6H9M13 6H20M4 12H14M18 12H20M4 18H6M10 18H20M9 4V8H13V4ZM14 10V14H18V10ZM6 16V20H10V16Z",t.accent)).child("Settings").on_click(cx.listener(|_,_,_,cx|cx.emit(PaneEvent::Settings))))
+                .child(
                     control(t, "theme")
                         .gap_3()
                         .child(icon(if dark { SUN } else { MOON }, t.accent))
@@ -542,7 +553,7 @@ impl Browser {
 
     fn preview_panel(&mut self, side: bool, cx: &mut Context<Self>) -> Div {
         use preview::Content;
-        let t = self.theme.palette();
+        let t = cx.global::<Settings>().palette();
         let mut panel = div()
             .flex()
             .flex_col()
@@ -657,7 +668,7 @@ impl Browser {
     fn item(&mut self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let thumbnail = self.content(i, false, cx);
         let grid = self.current().grid;
-        let t = self.theme.palette();
+        let t = cx.global::<Settings>().palette();
         let item = &self.current().listing.entries[self.current().visible[i]];
         let kind = if item.folder {
             "Folder".to_owned()
@@ -724,7 +735,7 @@ impl Browser {
                     .border_1()
                     .border_color(rgb(if selected { t.accent } else { t.canvas }))
             })
-            .when(!grid, |el| el.w_full().h(px(42.)).px_3())
+            .when(!grid, |el| el.w_full().h(px(self.row_height(cx))).px_3())
             .when(selected, |el| el.bg(rgb(t.active)))
             .when(!selected, |el| el.hover(|el| el.bg(rgb(t.hover))))
             .child(
@@ -901,7 +912,7 @@ impl FileDrag {
 }
 impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme.palette();
+        let t = cx.global::<Settings>().palette();
         let grid = self.current().grid;
         let preview = self.current().preview;
         let pane_width = if self.split {
@@ -927,7 +938,9 @@ impl Render for Browser {
         }
         // Keep at least one viewport cached, even on a large display.
         self.media.thumb_limit = columns
-            * ((window.viewport_size().height / px(if grid { 132. } else { 42. })) as usize + 6);
+            * ((window.viewport_size().height / px(if grid { 132. } else { self.row_height(cx) }))
+                as usize
+                + 6);
         let panel = preview.then(|| self.preview_panel(side, cx));
         let path = self.current().history.current();
         let title = display_path(path, cx)

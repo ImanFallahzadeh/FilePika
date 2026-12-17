@@ -35,7 +35,9 @@ use library::{Library, Saved, Section};
 mod panes;
 mod tabs;
 use panes::{PaneEvent, Workspace};
+mod settings;
 mod theme;
+use settings::Settings;
 use tabs::Tab;
 mod preview;
 mod view;
@@ -57,6 +59,14 @@ impl Browser {
             cx.set_global(Library::load());
         }
         cx.observe_global::<Library>(|_, cx| cx.notify()).detach();
+        if cx.try_global::<Settings>().is_none() {
+            cx.set_global(Settings::default());
+        }
+        cx.observe_global::<Settings>(|b, cx| {
+            b.theme = cx.global::<Settings>().theme;
+            cx.notify()
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let places: Vec<_> = [
@@ -75,9 +85,9 @@ impl Browser {
             split: false,
             media: Default::default(),
             focus,
-            theme: theme::Theme::load(),
+            theme: cx.global::<Settings>().theme,
             places,
-            tabs: vec![Tab::new(0, path)],
+            tabs: vec![Tab::new(0, path, cx)],
             active: 0,
             next_id: 1,
             closed: vec![],
@@ -440,13 +450,16 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    let prefs = Settings::load();
     let path = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
+        .or_else(|| prefs.start_path())
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."));
     let path = std::path::absolute(&path).unwrap_or(path);
     gpui_platform::application().run(move |cx| {
+        cx.set_global(prefs);
         let bounds = Bounds::centered(None, size(px(1040.), px(680.)), cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

@@ -24,7 +24,8 @@ pub(super) struct Tab {
     pub generation: u64,
 }
 impl Tab {
-    pub fn new(id: usize, path: PathBuf) -> Self {
+    pub fn new(id: usize, path: PathBuf, cx: &App) -> Self {
+        let prefs = cx.global::<Settings>();
         Self {
             id,
             history: History::new(path),
@@ -39,9 +40,9 @@ impl Tab {
             search_task: None,
             sort: Sort::Name,
             descending: false,
-            hidden: false,
-            grid: false,
-            preview: false,
+            hidden: prefs.hidden,
+            grid: prefs.grid,
+            preview: prefs.preview,
             columns: 1,
             busy: false,
             error: None,
@@ -163,7 +164,7 @@ impl Browser {
         self.activate_tab((self.active + if reverse { n - 1 } else { 1 }) % n, cx);
     }
     pub fn new_tab(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.tabs.push(Tab::new(self.next_id, path));
+        self.tabs.push(Tab::new(self.next_id, path, cx));
         self.next_id += 1;
         self.active = self.tabs.len() - 1;
         self.load(cx);

@@ -1,8 +1,10 @@
 use super::*;
 mod commands;
+mod preferences;
 
 pub(super) enum PaneEvent {
     Archive(PathBuf),
+    Settings,
     Toggle,
     Switch,
     OpenOther(PathBuf),
@@ -20,6 +22,7 @@ impl EventEmitter<PaneEvent> for Browser {}
 // Collapsing the split hides the inactive entity without dropping its state.
 pub(super) struct Workspace {
     ops: commands::Operations,
+    preferences: Option<preferences::Panel>,
     panes: Vec<Entity<Browser>>,
     active: usize,
     split: bool,
@@ -29,6 +32,7 @@ impl Workspace {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut workspace = Self {
             ops: Default::default(),
+            preferences: None,
             panes: Vec::new(),
             active: 0,
             split: false,
@@ -40,21 +44,7 @@ impl Workspace {
     fn add_pane(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.new(|cx| Browser::new(path, window, cx));
         cx.subscribe_in(&pane, window, Self::handle_event).detach();
-        cx.observe(&pane, |workspace, source, cx| {
-            if workspace.panes[workspace.active] == source {
-                let theme = source.read(cx).theme;
-                for other in &workspace.panes {
-                    if other.read(cx).theme != theme {
-                        other.update(cx, |b, cx| {
-                            b.theme = theme;
-                            cx.notify()
-                        });
-                    }
-                }
-                cx.notify();
-            }
-        })
-        .detach();
+        cx.observe(&pane, |_, _, cx| cx.notify()).detach();
         self.panes.push(pane);
     }
 
@@ -76,6 +66,7 @@ impl Workspace {
             return;
         };
         match event {
+            PaneEvent::Settings => self.open_preferences(cx),
             PaneEvent::Archive(path) => {
                 self.focus_pane(index, window, cx);
                 self.browse_archive(path.clone(), cx);
@@ -105,7 +96,7 @@ impl Workspace {
                 } else {
                     index
                 };
-                let theme = source.read(cx).theme;
+
                 if self.panes.len() == 1 {
                     let path = destination
                         .unwrap_or_else(|| source.read(cx).current().history.current().to_owned());
@@ -116,7 +107,7 @@ impl Workspace {
                 for pane in &self.panes {
                     pane.update(cx, |b, cx| {
                         b.split = self.split;
-                        b.theme = theme;
+
                         cx.notify()
                     });
                 }
@@ -128,7 +119,7 @@ impl Workspace {
 impl Workspace {
     fn content(&self, cx: &mut Context<Self>) -> Div {
         let active = &self.panes[self.active];
-        let palette = active.read(cx).theme.palette();
+        let palette = cx.global::<Settings>().palette();
         let mut root = div()
             .flex_1()
             .min_h_0()
@@ -182,7 +173,7 @@ impl Workspace {
 }
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = self.panes[self.active].read(cx).theme.palette();
+        let palette = cx.global::<Settings>().palette();
         div()
             .relative()
             .size_full()
@@ -198,6 +189,9 @@ impl Render for Workspace {
                 el.child(menu)
             })
             .when_some(self.dialog(palette, cx), |root, dialog| root.child(dialog))
+            .when_some(self.preferences_panel(palette, cx), |root, panel| {
+                root.child(panel)
+            })
     }
 }
 

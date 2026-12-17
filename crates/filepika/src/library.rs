@@ -166,6 +166,9 @@ impl Library {
         self.save();
     }
     pub fn record(path: PathBuf, cx: &mut App) {
+        if cx.try_global::<Settings>().is_some_and(|s| s.private) {
+            return;
+        }
         let lib = cx.global_mut::<Self>();
         lib.recent.retain(|e| e.path != path);
         lib.recent.insert(0, Saved::item(path, false));
@@ -272,7 +275,8 @@ impl Browser {
             return;
         }
         if new_tab {
-            self.tabs.push(Tab::new(self.next_id, item.path.clone()));
+            self.tabs
+                .push(Tab::new(self.next_id, item.path.clone(), cx));
             self.next_id += 1;
             self.active = self.tabs.len() - 1;
         }

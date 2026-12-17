@@ -144,6 +144,14 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.preferences.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" || k.key == "enter" {
+                self.preferences = None;
+                cx.notify();
+            }
+            return;
+        }
         if self.ops.menu.take().is_some() {
             cx.notify();
             if k.key == "escape" {
@@ -171,6 +179,14 @@ impl Workspace {
             if matches!(k.key.as_str(), "escape" | "enter") && !e.is_held {
                 self.ops.properties = None;
                 cx.notify();
+            }
+            return;
+        }
+        if (k.modifiers.control || k.modifiers.platform) && matches!(k.key.as_str(), "," | "comma")
+        {
+            cx.stop_propagation();
+            if !e.is_held && self.ops.running.is_none() {
+                self.open_preferences(cx);
             }
             return;
         }

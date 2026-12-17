@@ -26,7 +26,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
-| **Choose a theme** | Start in dark mode or switch to light from the sidebar. FilePika remembers the choice between sessions. |
+| **Personalize FilePika** | Open Settings with Ctrl+, to choose a theme, accent color, list spacing and new tab defaults. |
 
 > [!NOTE]
 > Opening a file hands it to the operating system, which may run a program. Only open files you trust.
@@ -56,6 +56,17 @@ Build on the target OS from the repository root with `cargo build --release --lo
 **macOS** — Run `sh packaging/package.sh macos`, then `open target/release/FilePika.app`. The locally signed bundle includes the Finder and Dock icon. Launch the bundle to see it.
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
+
+## Settings and personalization
+
+Open **Settings** in the sidebar or press **Ctrl+,** (**Cmd+,** on macOS). Changes save automatically. Press Esc or Enter to close the panel.
+
+- **Appearance** applies to both panes immediately. Pick dark or light mode, an orange, blue, mint or violet accent, and standard or compact list spacing. Recursive search keeps space for the parent folder.
+- **Browsing** lets you start in Home, Downloads or Documents. An explicit launch path takes priority. An unavailable startup folder falls back to Home.
+- Choose list or grid, preview visibility and hidden files for new tabs. Existing tabs keep their own view. Saved bookmarks restore their own hidden-file setting.
+- Turn off **Record recent files** to stop adding new entries. Use **Clear** in Recent files to remove existing history.
+
+Preferences live in `FilePika/settings.json` under the user configuration directory. FilePika imports the previous theme when no settings file exists. **Reset to defaults** restores the original preferences, including recording recent files, and preserves favorites, bookmarks and history.
 
 ## Favorites, bookmarks and recent files
 
@@ -190,6 +201,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Action | Shortcut |
 | --- | --- |
 | Choose a folder | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
+| Settings | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 | Filter names in this folder | Start typing |
 | Move the selection | <kbd>↑</kbd> or <kbd>↓</kbd> |
 | Open the selection or first filtered match | <kbd>Enter</kbd> |
@@ -213,7 +225,7 @@ Changes made by other apps appear after a refresh. Filtering only searches the c
 | [Panes](crates/filepika/src/panes.rs) | Split view, focus routing and shared sidebar |
 | [Tabs](crates/filepika/src/tabs.rs) | Per-tab state, switching, closing and reopening folders |
 | [View](crates/filepika/src/view.rs) | GPUI sidebar, breadcrumbs, virtualized rows and interaction tests |
-| [Theme](crates/filepika/src/theme.rs) | Dark and light palettes and the saved preference |
+| [Theme](crates/filepika/src/theme.rs) and [settings](crates/filepika/src/settings.rs) | Color palettes, browsing defaults and preference storage |
 
 FilePika reads each directory in the background and displays the results after sorting. If you navigate away during a scan, an older result cannot replace the new folder. GPUI renders only the visible rows, while the full listing stays in memory for filtering.
 

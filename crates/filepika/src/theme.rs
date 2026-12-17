@@ -1,8 +1,9 @@
 use super::{Browser, Context};
-use std::{fs, path::PathBuf};
+use crate::settings::Settings;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Theme {
+    #[default]
     Dark,
     Light,
 }
@@ -24,31 +25,6 @@ pub struct Palette {
     pub error: u32,
 }
 impl Theme {
-    fn path() -> Option<PathBuf> {
-        Some(dirs::config_dir()?.join("FilePika").join("theme"))
-    }
-    pub fn load() -> Self {
-        if !cfg!(test)
-            && Self::path()
-                .and_then(|p| fs::read_to_string(p).ok())
-                .as_deref()
-                == Some("light")
-        {
-            Self::Light
-        } else {
-            Self::Dark
-        }
-    }
-    fn save(self) -> std::io::Result<()> {
-        if cfg!(test) {
-            return Ok(());
-        }
-        if let Some(path) = Self::path() {
-            fs::create_dir_all(path.parent().unwrap())?;
-            fs::write(path, if self == Self::Dark { "dark" } else { "light" })?;
-        }
-        Ok(())
-    }
     pub fn palette(self) -> Palette {
         match self {
             Self::Dark => Palette {
@@ -86,12 +62,13 @@ impl Theme {
 }
 impl Browser {
     pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.theme = match self.theme {
+        let mut prefs = *cx.global::<Settings>();
+        prefs.theme = match self.theme {
             Theme::Dark => Theme::Light,
             Theme::Light => Theme::Dark,
         };
-        if let Err(e) = self.theme.save() {
-            self.current_mut().error = Some(format!("Could not save theme: {e}"))
+        if let Err(e) = prefs.apply(cx) {
+            self.current_mut().error = Some(format!("Could not save theme: {e}"));
         }
         cx.notify();
     }
