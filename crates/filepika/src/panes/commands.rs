@@ -19,7 +19,8 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
-    clipboard: Option<(Vec<PathBuf>, Transfer)>,
+    clipboard: Option<native::Files>,
+    system: native::Bridge,
     menu: Option<Point<Pixels>>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
@@ -137,6 +138,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let k = &e.keystroke;
+        #[cfg(all(target_os = "linux", not(test)))]
+        if k.key == "escape" {
+            native::cancel();
+        }
         if self.ops.menu.take().is_some() {
             cx.notify();
             if k.key == "escape" {
@@ -213,8 +218,11 @@ impl Workspace {
                     && !self.panes[self.active].read(cx).current().recursive
                     && self.panes[self.active].read(cx).current().query.is_empty() =>
             {
-                self.ops.clipboard = None;
+                let old = self.ops.clipboard.take();
                 self.ops.status.clear();
+                if let Err(e) = self.ops.system.reconcile(&old, &None) {
+                    self.ops.status = format!("Clipboard: {e}");
+                }
                 cx.notify();
                 return;
             }
@@ -236,10 +244,19 @@ impl Workspace {
         let tab = self.panes[self.active].read(cx).current();
         let parent = tab.history.current().to_owned();
         if cmd == Command::Paste {
-            if let Some((sources, mode)) = self.ops.clipboard.clone() {
-                self.transfer(sources, parent, mode, true, cx);
-            } else {
-                self.ops.status = "Copy or cut an item in FilePika first".into();
+            match self.ops.system.paste(&self.ops.clipboard) {
+                Ok(Some((sources, mode))) => {
+                    self.ops.clipboard = Some((sources.clone(), mode));
+                    self.transfer(sources, parent, mode, true, cx);
+                }
+                Ok(None) => {
+                    self.ops.clipboard = None;
+                    self.ops.status = "No files on the clipboard".into();
+                }
+                Err(e) => {
+                    self.ops.failed = true;
+                    self.ops.status = format!("Clipboard unavailable: {e}");
+                }
             }
             return;
         }
@@ -265,7 +282,12 @@ impl Workspace {
                 } else {
                     Transfer::Cut
                 };
-                self.ops.clipboard = Some((paths, mode));
+                let files = (paths, mode);
+                if let Err(e) = self.ops.system.publish(&files) {
+                    self.ops.failed = true;
+                    self.ops.status = format!("FilePika only · Clipboard unavailable: {e}");
+                }
+                self.ops.clipboard = Some(files);
             }
             Command::Rename | Command::Trash => {
                 if cmd == Command::Rename && tab.marked.len() != 1 {
@@ -338,6 +360,25 @@ impl Workspace {
             })
             .collect();
         self.start(jobs, clipboard && mode == Transfer::Cut, cx)
+    }
+    pub(super) fn import_files(
+        &mut self,
+        paths: &[PathBuf],
+        parent: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ops.running.is_some() || self.ops.prompt.is_some() || self.ops.properties.is_some()
+        {
+            return;
+        }
+        match native::normalize(paths) {
+            Ok(paths) => self.transfer(paths, parent.to_owned(), Transfer::Copy, false, cx),
+            Err(e) => {
+                self.ops.failed = true;
+                self.ops.status = e.to_string();
+                cx.notify();
+            }
+        }
     }
     pub(super) fn drop_files(
         &mut self,
@@ -450,6 +491,7 @@ impl Workspace {
             let (mut jobs, completed, inverse, result) = task.await;
             let _ = this.update(cx, |s, cx| {
                 s.ops.running = None;
+                let old_clipboard = s.ops.clipboard.clone();
                 if consume_cut {
                     if completed == total {
                         s.ops.clipboard = None
@@ -524,6 +566,11 @@ impl Workspace {
                                 format!("{completed}/{total} completed. {}", s.ops.status);
                         }
                     }
+                }
+                if let Err(e) = s.ops.system.reconcile(&old_clipboard, &s.ops.clipboard) {
+                    s.ops
+                        .status
+                        .push_str(&format!(" · Clipboard not updated: {e}"));
                 }
                 cx.notify()
             });
@@ -688,9 +735,11 @@ impl Workspace {
             }
             options.push(("Move to Trash", "Del", Some(Command::Trash)));
         }
-        if self.ops.clipboard.is_some() {
-            options.push(("Paste here", "Ctrl+V", Some(Command::Paste)));
-        }
+        options.push((
+            "Paste here",
+            if tab.recursive { "" } else { "Ctrl+V" },
+            Some(Command::Paste),
+        ));
         options.push(("New folder", "Ctrl+Shift+N", Some(Command::New)));
         if !tab.visible.is_empty() {
             options.push(("Select all", "Ctrl+A", None));
@@ -893,7 +942,7 @@ impl Workspace {
             let enabled = self.ops.running.is_none()
                 && match cmd {
                     Command::New => true,
-                    Command::Paste => self.ops.clipboard.is_some(),
+                    Command::Paste => true,
                     Command::Rename => count == 1,
                     _ => count > 0,
                 };
@@ -1214,6 +1263,65 @@ mod tests {
                 [tmp.path().join("b"), tmp.path().join("c")]
             )
         });
+    }
+
+    #[gpui::test]
+    fn paste_from_another_app_without_internal_selection(cx: &mut TestAppContext) {
+        let src = tempfile::tempdir().unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let file = src.path().join("sample.txt");
+        fs::write(&file, "from clipboard").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(dest.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        ws.update(cx, |w, _| {
+            assert!(w.ops.clipboard.is_none());
+            w.ops
+                .system
+                .publish(&(vec![file.clone()], super::Transfer::Copy))
+                .unwrap();
+        });
+        cx.simulate_keystrokes("ctrl-v");
+        cx.run_until_parked();
+        assert_eq!(
+            fs::read_to_string(dest.path().join("sample.txt")).unwrap(),
+            "from clipboard"
+        );
+        assert!(file.exists());
+        fs::write(dest.path().join("sample.txt"), "existing").unwrap();
+        cx.simulate_keystrokes("ctrl-v");
+        cx.run_until_parked();
+        assert_eq!(
+            fs::read_to_string(dest.path().join("sample.txt")).unwrap(),
+            "existing"
+        );
+        ws.read_with(cx, |w, _| assert!(w.ops.failed));
+    }
+    #[gpui::test]
+    fn external_drops_copy_to_folder_and_background(cx: &mut TestAppContext) {
+        use gpui::{ExternalPaths, FileDropEvent};
+        let tmp = fixture();
+        let src = tempfile::tempdir().unwrap();
+        let paths = [src.path().join("one.txt"), src.path().join("two.txt")];
+        for path in &paths {
+            fs::write(path, "external").unwrap();
+        }
+        let (_ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        for (row, dir) in [("row-0", "out"), ("row-1", "")] {
+            let position = cx.debug_bounds(row).unwrap().center();
+            cx.simulate_event(FileDropEvent::Entered {
+                position,
+                paths: ExternalPaths(paths.clone().into_iter().collect()),
+            });
+            cx.simulate_event(FileDropEvent::Pending { position });
+            cx.simulate_event(FileDropEvent::Submit { position });
+            cx.run_until_parked();
+            for path in &paths {
+                assert!(path.exists());
+                let target = tmp.path().join(dir).join(path.file_name().unwrap());
+                assert_eq!(fs::read_to_string(target).unwrap(), "external");
+            }
+        }
     }
 
     #[gpui::test]

@@ -678,6 +678,7 @@ impl Browser {
         let selected = self.current().marked.contains(&i);
         let source = cx.entity();
         let destination = item.path.clone();
+        let external_destination = destination.clone();
         let visual = match thumbnail {
             Some(preview::Content::Picture(image, ..)) => img(image)
                 .w(px(if grid { 106. } else { 30. }))
@@ -773,14 +774,35 @@ impl Browser {
                         s.current_mut().select(i, false, false);
                         cx.notify();
                     }
-                    s.current().selected_paths()
+                    FileDragPaths::new(
+                        s.current()
+                            .selected_entries()
+                            .into_iter()
+                            .map(|e| (e.path.clone(), e.folder)),
+                    )
                 });
-                let count = paths.len();
+                let count = paths.entries().len();
                 let _ = drag.0.set(paths);
                 cx.new(|_| DragBadge { count, offset })
             })
+            .external_drag_payload(|drag: &FileDrag, _, _| {
+                drag.0.get().cloned().map(ExternalDragPayload::Files)
+            })
             .when(item.folder, |el| {
-                el.drag_over::<FileDrag>(move |style, _, _, _| {
+                el.drag_over::<ExternalPaths>(move |style, _, _, _| {
+                    style
+                        .bg(rgb(t.active))
+                        .border_1()
+                        .border_color(rgb(t.accent))
+                })
+                .on_drop(cx.listener(move |_, paths: &ExternalPaths, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(PaneEvent::Import(
+                        paths.paths().to_vec(),
+                        external_destination.clone(),
+                    ));
+                }))
+                .drag_over::<FileDrag>(move |style, _, _, _| {
                     style
                         .bg(rgb(t.active))
                         .border_1()
@@ -829,7 +851,7 @@ impl Browser {
             }))
     }
 }
-struct FileDrag(std::cell::OnceCell<Vec<PathBuf>>);
+struct FileDrag(std::cell::OnceCell<FileDragPaths>);
 struct DragBadge {
     count: usize,
     offset: Point<Pixels>,
@@ -854,11 +876,21 @@ impl Render for DragBadge {
 }
 
 impl FileDrag {
+    fn paths(&self) -> Option<Vec<PathBuf>> {
+        Some(
+            self.0
+                .get()?
+                .entries()
+                .iter()
+                .map(|(p, _)| p.clone())
+                .collect(),
+        )
+    }
     fn drop_into(&self, destination: PathBuf, w: &Window, cx: &mut Context<Browser>) {
         cx.stop_propagation();
-        if let Some(paths) = self.0.get() {
+        if let Some(paths) = self.paths() {
             cx.emit(PaneEvent::DropFiles {
-                paths: paths.clone(),
+                paths,
                 destination,
                 moving: w.modifiers().shift,
             })
@@ -1147,6 +1179,13 @@ impl Render for Browser {
                     cx.notify();
                 }),
             )
+            .on_drop(cx.listener(|s, paths: &ExternalPaths, _, cx| {
+                cx.stop_propagation();
+                cx.emit(PaneEvent::Import(
+                    paths.paths().to_vec(),
+                    s.current().history.current().to_owned(),
+                ));
+            }))
             .on_drop(cx.listener(|s, drag: &FileDrag, w, cx| {
                 drag.drop_into(s.current().history.current().to_owned(), w, cx)
             }))
@@ -1225,8 +1264,27 @@ impl Render for Browser {
                 )
             })
             .child(count);
-        div()
-            .size_full()
+        let root = div();
+        #[cfg(all(any(windows, target_os = "linux"), not(test)))]
+        let root =
+            root.on_drag_move::<FileDrag>(cx.listener(|s, e: &DragMoveEvent<FileDrag>, w, cx| {
+                #[cfg(target_os = "linux")]
+                if cx.compositor_name() != "X11" {
+                    return;
+                }
+                let viewport = Bounds::new(Point::default(), w.viewport_size());
+                if e.event.pressed_button == Some(MouseButton::Left)
+                    && !viewport.contains(&e.event.position)
+                    && let Some(paths) = e.drag(cx).paths()
+                {
+                    cx.stop_active_drag(w);
+                    if let Err(err) = native::drag_out(paths) {
+                        s.current_mut().error = Some(err.to_string());
+                        cx.notify();
+                    }
+                }
+            }));
+        root.size_full()
             .flex()
             .bg(rgb(t.canvas))
             .text_color(rgb(t.text))

@@ -6,6 +6,7 @@ pub(super) enum PaneEvent {
     Switch,
     OpenOther(PathBuf),
     Menu(Point<Pixels>),
+    Import(Vec<PathBuf>, PathBuf),
     DropFiles {
         paths: Vec<PathBuf>,
         destination: PathBuf,
@@ -78,6 +79,7 @@ impl Workspace {
                 self.focus_pane(index, window, cx);
                 self.show_menu(*pos, cx);
             }
+            PaneEvent::Import(paths, parent) => self.import_files(paths, parent, cx),
             PaneEvent::DropFiles {
                 paths,
                 destination,

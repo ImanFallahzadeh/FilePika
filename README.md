@@ -35,7 +35,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch feature/favorites-bookmarks-recents https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/system-clipboard-native-drag-drop https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -100,13 +100,20 @@ Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selectio
 - **Text and source code** show the first 8 KiB of UTF-8 text. Binary files and unsupported formats show file details.
 - **Refresh** with F5 after editing files in another app. Thumbnails are generated in the background and cached in memory.
 
+## System clipboard and native drag and drop
+
+- **Copy between apps.** Select files or folders and press Ctrl+C, then paste in FilePika or a compatible desktop file manager with Ctrl+V. On macOS, use Cmd instead of Ctrl. FilePika reads the current file list on paste. Plain text paths are not treated as files. During recursive search, Ctrl+V pastes query text. Use the toolbar for file paste.
+- **Cut and paste.** Windows exchanges the preferred move effect with Explorer. On macOS and Linux, FilePika tracks its own cut selection and offers file copies to other applications. File lists copied in other apps are imported as copies on those platforms. If publishing fails, a status message indicates that the selection is available only inside FilePika.
+- **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
+- **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
+
 ## File operations
 
 **Select multiple items.** Ctrl+click (Cmd+click on macOS) toggles a row. Shift+click selects a range. Ctrl+Shift+click adds a range. Shift+Up and Shift+Down adjust the range from the keyboard. Ctrl+A selects all visible rows in the active tab.
 
 **Right-click** a selected row to act on the group. Right-click a different row to act on that item alone. Right-click empty space for folder actions. Press Esc to dismiss the menu.
 
-**Drag within FilePika** onto a folder or into the other pane's file list to copy. Hold Shift when dropping to move. Dropping back into the source directory does nothing. Dragging between FilePika and other apps is currently unsupported.
+**Drag within FilePika** onto a folder or into the other pane's file list to copy. Hold Shift when dropping to move. Dropping back into the source directory does nothing.
 
 Copy, cut and Trash support multiple items. Rename takes one item at a time. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
 
@@ -116,7 +123,7 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 | --- | --- | --- |
 | New folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | Type a name and press Enter. |
 | Rename | <kbd>F2</kbd> | The file extension is preserved unless you select the full name with Ctrl+A. |
-| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Store the selected paths in FilePika's internal clipboard. |
+| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Put the selected files and folders on the system clipboard. |
 | Paste | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Copy or move into the active folder. A successful cut clears the clipboard. |
 | Move to Trash | <kbd>Delete</kbd> | Confirm the selection or press Esc to cancel. |
 
@@ -134,7 +141,7 @@ Both panes share up to 50 undo batches for the current session. Undo removes a n
 
 **Direct Trash actions** clear FilePika history after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
 
-**Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the FilePika clipboard. It does not exchange files with other apps.
+**Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the same clipboard.
 
 Existing items are never replaced. Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
 

@@ -7,6 +7,7 @@ use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
 mod library;
+mod native;
 use library::{Library, Saved, Section};
 mod panes;
 mod tabs;

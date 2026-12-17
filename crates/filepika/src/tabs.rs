@@ -124,21 +124,24 @@ impl Tab {
         self.selected = self.marked.last().copied();
         self.anchor = self.marked.first().copied();
     }
-    pub fn selected_paths(&self) -> Vec<PathBuf> {
-        let paths: Vec<_> = self
+    pub fn selected_entries(&self) -> Vec<&filepika_core::Entry> {
+        let mut entries: Vec<_> = self
             .marked
             .iter()
-            .map(|&i| &self.listing.entries[self.visible[i]].path)
+            .map(|&i| &self.listing.entries[self.visible[i]])
             .collect();
-        if !self.recursive || paths.len() < 2 {
-            return paths.into_iter().cloned().collect();
+        if self.recursive && entries.len() > 1 {
+            // A selected folder already covers all matching descendants in the batch.
+            let selected: std::collections::HashSet<_> =
+                entries.iter().map(|e| e.path.as_path()).collect();
+            entries.retain(|e| !e.path.ancestors().skip(1).any(|dir| selected.contains(dir)));
         }
-        // A selected folder already covers all matching descendants in the batch.
-        let selected: std::collections::HashSet<_> = paths.iter().map(|p| p.as_path()).collect();
-        paths
+        entries
+    }
+    pub fn selected_paths(&self) -> Vec<PathBuf> {
+        self.selected_entries()
             .into_iter()
-            .filter(|p| !p.ancestors().skip(1).any(|dir| selected.contains(dir)))
-            .cloned()
+            .map(|e| e.path.clone())
             .collect()
     }
 }
