@@ -35,7 +35,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.
 
 ```sh
-git clone --branch main https://github.com/ImanFallahzadeh/FilePika.git
+git clone --branch feature/advanced-search-sorting-properties https://github.com/ImanFallahzadeh/FilePika.git
 cd FilePika
 cargo run --locked -p filepika
 ```
@@ -55,6 +55,26 @@ Build on the target OS from the repository root with `cargo build --release --lo
 **macOS** — Run `sh packaging/package.sh macos`, then `open target/release/FilePika.app`. The locally signed bundle includes the Finder and Dock icon. Launch the bundle to see it.
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
+
+## Search, sorting and properties
+
+Type to filter the open folder. For a deeper search, click **Search** or press **Ctrl+F** and type a filename or filters. **Esc** stops the search and returns to the original folder. In search mode Ctrl+V pastes query text. Use the toolbar for file paste.
+
+Try `report ext:pdf,txt size:>1mb after:2026-01-01 before:2027-01-01` to find matching reports modified during 2026.
+
+| Filter | Behavior |
+| --- | --- |
+| `annual report` | Both words must occur in the name, in any order and regardless of case. |
+| `ext:jpg,png` | Match either extension. |
+| `size:>1mb size:<5mb` | Strict bounds on file size. Use whole numbers with B, KB, MB, GB, KiB, MiB or GiB. A number alone means exact bytes. |
+| `after:2026-01-01` | Modified on or after this local date. |
+| `before:2027-01-01` | Modified before this local date. |
+
+Results appear in batches and show relative locations. The scan respects the hidden-items setting, skips links and stops at 10,000 matches. Narrow the query if the limit is reached. Selecting a folder and its descendants processes the folder once, including its contents.
+
+**Sort** by clicking Name, Type, Modified or Size in list or grid view. Click again to reverse the order. Folders stay first. Each tab keeps its own sort order. Size sorting uses file sizes and leaves folders ordered by name.
+
+**Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
 
 ## Grid and preview
 
@@ -111,7 +131,7 @@ Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders sid
 | Action | Control |
 | --- | --- |
 | Switch the active pane | Click inside a pane or press <kbd>Tab</kbd> |
-| Open a folder on the other side | <kbd>Alt</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Enter</kbd> |
+| Open a folder on the other side | <kbd>Alt</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd> |
 | Return to one pane | <kbd>F6</kbd> keeps the active pane visible |
 
 The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.

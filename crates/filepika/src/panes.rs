@@ -204,7 +204,7 @@ mod tests {
     fn keyboard_scope_and_restore(cx: &mut TestAppContext) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let (workspace, cx) = cx.add_window_view(|w, cx| Workspace::new(root.clone(), w, cx));
-        cx.simulate_keystrokes("s r c down alt-enter");
+        cx.simulate_keystrokes("s r c down alt-shift-enter");
         cx.run_until_parked();
         workspace.read_with(cx, |s, cx| {
             assert!(s.split);

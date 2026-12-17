@@ -507,11 +507,23 @@ impl Browser {
                 .size(px(if grid { 46. } else { 20. }))
                 .into_any_element(),
         };
-        let name = div()
+        let mut name = div()
             .min_w_0()
-            .truncate()
             .when(item.hidden, |el| el.text_color(rgb(t.muted)))
-            .child(item.name.clone());
+            .child(div().truncate().child(item.name.clone()));
+        if self.current().recursive
+            && let Some(parent) = item.path.parent()
+            && let Ok(relative) = parent.strip_prefix(self.current().history.current())
+            && !relative.as_os_str().is_empty()
+        {
+            name = name.child(
+                div()
+                    .text_xs()
+                    .truncate()
+                    .text_color(rgb(t.muted))
+                    .child(relative.display().to_string()),
+            );
+        }
         row()
             .id(("entry", i))
             .debug_selector(|| format!("row-{i}"))
@@ -551,6 +563,16 @@ impl Browser {
                         .text_xs()
                         .text_color(rgb(t.muted))
                         .child(kind),
+                )
+            })
+            .when(!grid && !self.split && !self.current().preview, |el| {
+                el.child(
+                    div().w(px(108.)).text_xs().text_color(rgb(t.muted)).child(
+                        item.modified
+                            .and_then(filepika_core::search::local_date)
+                            .map(|d| d.to_string())
+                            .unwrap_or_default(),
+                    ),
                 )
             })
             .when(!grid, |el| {
@@ -696,7 +718,14 @@ impl Render for Browser {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let message = if self.current().busy {
+        let recursive = self.current().recursive;
+        let message = if recursive && self.current().busy {
+            "Searching subfolders…"
+        } else if recursive && self.current().query.trim().is_empty() {
+            "Type a name or filter to search"
+        } else if recursive && self.current().error.is_some() {
+            "Check the search filters"
+        } else if self.current().busy {
             "Loading…"
         } else if self.current().error.is_some() {
             "Unable to show folder"
@@ -710,8 +739,14 @@ impl Render for Browser {
             1 => "1 item".to_owned(),
             _ => format!("{total} items"),
         };
+        if recursive && self.current().busy {
+            count.push_str(" · Searching…");
+        }
+        if recursive && total == LIMIT {
+            count.push_str(" · Limit reached");
+        }
         if self.current().listing.skipped > 0 {
-            count += &format!("   ·   {} unreadable", self.current().listing.skipped)
+            count += &format!("   ·   {} skipped", self.current().listing.skipped)
         }
         let wide = !self.split && window.viewport_size().width > px(880.);
         let filter = row()
@@ -719,7 +754,8 @@ impl Render for Browser {
             .debug_selector(|| "filter".into())
             .px_3()
             .h(px(36.))
-            .w(px(if wide { 236. } else { 168. }))
+            .w(px(if wide { 206. } else { 150. }))
+            .when(recursive, |el| el.flex_1().min_w_0())
             .when(self.split, |el| el.flex_1().min_w_0())
             .bg(rgb(t.surface))
             .rounded_lg()
@@ -743,9 +779,26 @@ impl Render for Browser {
                         t.text
                     }))
                     .child(if self.current().query.is_empty() {
-                        "Type to filter".to_owned()
+                        if recursive {
+                            "Search subfolders"
+                        } else {
+                            "Type to filter"
+                        }
+                        .to_owned()
                     } else {
-                        self.current().query.clone()
+                        let query = &self.current().query;
+                        let max_chars = if self.split {
+                            16
+                        } else if recursive {
+                            38
+                        } else {
+                            22
+                        };
+                        if let Some((last, _)) = query.char_indices().rev().nth(max_chars) {
+                            format!("…{}", &query[last..])
+                        } else {
+                            query.clone()
+                        }
                     }),
             )
             .when(!self.current().query.is_empty(), |el| {
@@ -760,11 +813,27 @@ impl Render for Browser {
                         })),
                 )
             });
+        const DEEP_SEARCH: &str =
+            "M3 4H9L12 7H21V12M3 4V20H10M17 13A3.5 3.5 0 1 0 17 20A3.5 3.5 0 1 0 17 13M20 19L23 22";
+        let search_button = control(t, "recursive")
+            .px_2()
+            .when(recursive, |el| {
+                el.bg(rgb(t.active)).text_color(rgb(t.accent))
+            })
+            .child(icon(
+                DEEP_SEARCH,
+                if recursive { t.accent } else { t.muted },
+            ))
+            .when(wide, |el| {
+                el.text_xs()
+                    .child(if recursive { "Exit search" } else { "Search" })
+            })
+            .on_click(cx.listener(|s, _, _, cx| s.toggle_search(cx)));
         let header = row()
-            .h(px(74.))
+            .h(px(68.))
             .flex_shrink_0()
             .px_5()
-            .when(!self.split, |el| {
+            .when(!self.split && !recursive, |el| {
                 el.child(
                     div()
                         .flex_1()
@@ -776,6 +845,7 @@ impl Render for Browser {
                 )
             })
             .child(filter)
+            .child(search_button)
             .child(
                 control(t, "grid-toggle")
                     .px_2()
@@ -828,6 +898,63 @@ impl Render for Browser {
                         s.filter(cx)
                     })),
             );
+        let hint = if self.split {
+            "ext:pdf  size:>1mb  after:2026-01-01"
+        } else {
+            "Subfolders included   ·   ext:pdf,jpg   size:>1mb   after:2026-01-01   before:2027-01-01   ·   Esc to exit"
+        };
+        let search_help = div()
+            .px_2()
+            .pb_2()
+            .text_xs()
+            .text_color(rgb(t.muted))
+            .child(hint);
+        let sort_bar = row()
+            .h(px(32.))
+            .flex_shrink_0()
+            .px_3()
+            .rounded_md()
+            .bg(rgb(t.surface))
+            .text_xs()
+            .text_color(rgb(t.muted))
+            .children(
+                [Sort::Name, Sort::Kind, Sort::Modified, Sort::Size]
+                    .into_iter()
+                    .map(|sort| {
+                        let active = sort == self.current().sort;
+                        let compact = grid || self.split || preview;
+                        let arrow = if !active {
+                            ""
+                        } else if self.current().descending {
+                            " ↓"
+                        } else {
+                            " ↑"
+                        };
+                        div()
+                            .id(("sort", sort as usize))
+                            .debug_selector(move || format!("sort-{}", sort.label()))
+                            .cursor_pointer()
+                            .hover(move |el| el.text_color(rgb(t.text)))
+                            .when(active, |el| {
+                                el.text_color(rgb(t.accent))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .when(compact || sort == Sort::Name, |el| el.flex_1())
+                            .when(!compact && sort != Sort::Name, |el| {
+                                el.w(px(match sort {
+                                    Sort::Kind => 90.,
+                                    Sort::Modified => 108.,
+                                    _ => 92.,
+                                }))
+                            })
+                            .when(sort == Sort::Size, |el| el.text_right())
+                            .child(format!("{}{arrow}", sort.label()))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.current_mut().change_sort(sort);
+                                cx.notify()
+                            }))
+                    }),
+            );
         let table = div()
             .on_mouse_down(
                 MouseButton::Right,
@@ -846,23 +973,8 @@ impl Render for Browser {
             .flex()
             .flex_col()
             .min_w_0()
-            .when(!grid, |el| {
-                el.child(
-                    row()
-                        .h(px(32.))
-                        .flex_shrink_0()
-                        .px_3()
-                        .rounded_md()
-                        .bg(rgb(t.surface))
-                        .text_xs()
-                        .text_color(rgb(t.muted))
-                        .child(div().flex_1().child("Name"))
-                        .when(!self.split && !preview, |el| {
-                            el.child(div().w(px(90.)).child("Type"))
-                        })
-                        .child(div().w(px(92.)).text_right().child("Size")),
-                )
-            })
+            .when(recursive, |el| el.child(search_help))
+            .child(sort_bar)
             .when_some(self.current().error.clone(), |el, e| {
                 el.child(div().px_3().py_2().text_color(rgb(t.error)).child(e))
             })

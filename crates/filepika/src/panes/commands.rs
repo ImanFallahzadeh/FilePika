@@ -1,4 +1,5 @@
 use super::*;
+mod properties;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ pub(super) struct Operations {
     clipboard: Option<(Vec<PathBuf>, Transfer)>,
     menu: Option<Point<Pixels>>,
     prompt: Option<Prompt>,
+    properties: Option<properties::Properties>,
     running: Option<Active>,
     undo: Vec<Batch>,
     redo: Vec<Batch>,
@@ -153,6 +155,21 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.ops.properties.is_some() {
+            cx.stop_propagation();
+            if matches!(k.key.as_str(), "escape" | "enter") && !e.is_held {
+                self.ops.properties = None;
+                cx.notify();
+            }
+            return;
+        }
+        if k.modifiers.alt && k.key == "enter" && !k.modifiers.shift {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.show_properties(cx);
+            }
+            return;
+        }
         if k.modifiers.alt {
             return;
         }
@@ -175,12 +192,25 @@ impl Workspace {
         let cmd = match (primary, k.key.as_str()) {
             (true, "c") => Command::Copy,
             (true, "x") => Command::Cut,
+            (true, "v") if self.panes[self.active].read(cx).current().recursive => {
+                cx.stop_propagation();
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.panes[self.active].update(cx, |b, cx| {
+                        b.current_mut()
+                            .query
+                            .extend(text.chars().filter(|c| !c.is_control()).take(1024));
+                        b.filter(cx);
+                    });
+                }
+                return;
+            }
             (true, "v") => Command::Paste,
             (true, "n") if k.modifiers.shift => Command::New,
             (false, "delete") => Command::Trash,
             (false, "f2") => Command::Rename,
             (false, "escape")
                 if self.ops.clipboard.is_some()
+                    && !self.panes[self.active].read(cx).current().recursive
                     && self.panes[self.active].read(cx).current().query.is_empty() =>
             {
                 self.ops.clipboard = None;
@@ -238,7 +268,7 @@ impl Workspace {
                 self.ops.clipboard = Some((paths, mode));
             }
             Command::Rename | Command::Trash => {
-                if cmd == Command::Rename && paths.len() != 1 {
+                if cmd == Command::Rename && tab.marked.len() != 1 {
                     self.ops.status = "Select just one item to rename".into();
                     return;
                 }
@@ -575,7 +605,10 @@ impl Workspace {
                     if let Some(path) = old.ancestors().find(|a| removed.contains(*a)) {
                         tab.history.visit(path.parent().unwrap().to_owned());
                     }
-                    if changed.contains(&old) || old != tab.history.current() {
+                    if changed.contains(&old)
+                        || old != tab.history.current()
+                        || (tab.recursive && changed.iter().any(|path| path.starts_with(&old)))
+                    {
                         b.load_at(i, cx)
                     }
                 }
@@ -643,6 +676,9 @@ impl Workspace {
         if !tab.visible.is_empty() {
             options.push(("Select all", "Ctrl+A", None));
         }
+        if count <= 1 {
+            options.push(("Properties", "Alt+Enter", None));
+        }
         options.push(("Refresh", "F5", None));
         let size = window.viewport_size();
         let left = pos.x.min(size.width - px(246.)).max(px(0.));
@@ -690,6 +726,10 @@ impl Workspace {
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.ops.menu = None;
                         cx.notify();
+                        if label == "Properties" {
+                            s.show_properties(cx);
+                            return;
+                        }
                         if let Some(cmd) = action {
                             s.command(cmd, cx);
                             return;
@@ -863,6 +903,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.properties.is_some() {
+            return self.properties_card(t, cx);
+        }
         let p = self.ops.prompt.as_ref()?;
         let trash = p.command == Command::Trash;
         let heading = if trash {
@@ -1236,7 +1279,7 @@ mod tests {
         fs::write(tmp.path().join("a.txt"), "hello").unwrap();
         fs::write(tmp.path().join("b.txt"), "world").unwrap();
         let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
-        cx.simulate_keystrokes("down alt-enter tab down ctrl-c tab ctrl-v");
+        cx.simulate_keystrokes("down alt-shift-enter tab down ctrl-c tab ctrl-v");
         cx.run_until_parked();
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "hello");
         assert!(tmp.path().join("a.txt").exists());
