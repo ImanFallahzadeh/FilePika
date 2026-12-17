@@ -1,4 +1,5 @@
 use super::*;
+mod properties;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
 
@@ -18,9 +19,11 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
-    clipboard: Option<(Vec<PathBuf>, Transfer)>,
+    clipboard: Option<native::Files>,
+    system: native::Bridge,
     menu: Option<Point<Pixels>>,
     prompt: Option<Prompt>,
+    properties: Option<properties::Properties>,
     running: Option<Active>,
     undo: Vec<Batch>,
     redo: Vec<Batch>,
@@ -135,6 +138,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let k = &e.keystroke;
+        #[cfg(all(target_os = "linux", not(test)))]
+        if k.key == "escape" {
+            native::cancel();
+        }
         if self.ops.menu.take().is_some() {
             cx.notify();
             if k.key == "escape" {
@@ -151,6 +158,21 @@ impl Workspace {
                 _ => (),
             }
             cx.notify();
+            return;
+        }
+        if self.ops.properties.is_some() {
+            cx.stop_propagation();
+            if matches!(k.key.as_str(), "escape" | "enter") && !e.is_held {
+                self.ops.properties = None;
+                cx.notify();
+            }
+            return;
+        }
+        if k.modifiers.alt && k.key == "enter" && !k.modifiers.shift {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.show_properties(cx);
+            }
             return;
         }
         if k.modifiers.alt {
@@ -175,16 +197,32 @@ impl Workspace {
         let cmd = match (primary, k.key.as_str()) {
             (true, "c") => Command::Copy,
             (true, "x") => Command::Cut,
+            (true, "v") if self.panes[self.active].read(cx).current().recursive => {
+                cx.stop_propagation();
+                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    self.panes[self.active].update(cx, |b, cx| {
+                        b.current_mut()
+                            .query
+                            .extend(text.chars().filter(|c| !c.is_control()).take(1024));
+                        b.filter(cx);
+                    });
+                }
+                return;
+            }
             (true, "v") => Command::Paste,
             (true, "n") if k.modifiers.shift => Command::New,
             (false, "delete") => Command::Trash,
             (false, "f2") => Command::Rename,
             (false, "escape")
                 if self.ops.clipboard.is_some()
+                    && !self.panes[self.active].read(cx).current().recursive
                     && self.panes[self.active].read(cx).current().query.is_empty() =>
             {
-                self.ops.clipboard = None;
+                let old = self.ops.clipboard.take();
                 self.ops.status.clear();
+                if let Err(e) = self.ops.system.reconcile(&old, &None) {
+                    self.ops.status = format!("Clipboard: {e}");
+                }
                 cx.notify();
                 return;
             }
@@ -206,10 +244,19 @@ impl Workspace {
         let tab = self.panes[self.active].read(cx).current();
         let parent = tab.history.current().to_owned();
         if cmd == Command::Paste {
-            if let Some((sources, mode)) = self.ops.clipboard.clone() {
-                self.transfer(sources, parent, mode, true, cx);
-            } else {
-                self.ops.status = "Copy or cut an item in FilePika first".into();
+            match self.ops.system.paste(&self.ops.clipboard) {
+                Ok(Some((sources, mode))) => {
+                    self.ops.clipboard = Some((sources.clone(), mode));
+                    self.transfer(sources, parent, mode, true, cx);
+                }
+                Ok(None) => {
+                    self.ops.clipboard = None;
+                    self.ops.status = "No files on the clipboard".into();
+                }
+                Err(e) => {
+                    self.ops.failed = true;
+                    self.ops.status = format!("Clipboard unavailable: {e}");
+                }
             }
             return;
         }
@@ -235,10 +282,15 @@ impl Workspace {
                 } else {
                     Transfer::Cut
                 };
-                self.ops.clipboard = Some((paths, mode));
+                let files = (paths, mode);
+                if let Err(e) = self.ops.system.publish(&files) {
+                    self.ops.failed = true;
+                    self.ops.status = format!("FilePika only · Clipboard unavailable: {e}");
+                }
+                self.ops.clipboard = Some(files);
             }
             Command::Rename | Command::Trash => {
-                if cmd == Command::Rename && paths.len() != 1 {
+                if cmd == Command::Rename && tab.marked.len() != 1 {
                     self.ops.status = "Select just one item to rename".into();
                     return;
                 }
@@ -308,6 +360,25 @@ impl Workspace {
             })
             .collect();
         self.start(jobs, clipboard && mode == Transfer::Cut, cx)
+    }
+    pub(super) fn import_files(
+        &mut self,
+        paths: &[PathBuf],
+        parent: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ops.running.is_some() || self.ops.prompt.is_some() || self.ops.properties.is_some()
+        {
+            return;
+        }
+        match native::normalize(paths) {
+            Ok(paths) => self.transfer(paths, parent.to_owned(), Transfer::Copy, false, cx),
+            Err(e) => {
+                self.ops.failed = true;
+                self.ops.status = e.to_string();
+                cx.notify();
+            }
+        }
     }
     pub(super) fn drop_files(
         &mut self,
@@ -420,6 +491,7 @@ impl Workspace {
             let (mut jobs, completed, inverse, result) = task.await;
             let _ = this.update(cx, |s, cx| {
                 s.ops.running = None;
+                let old_clipboard = s.ops.clipboard.clone();
                 if consume_cut {
                     if completed == total {
                         s.ops.clipboard = None
@@ -495,6 +567,11 @@ impl Workspace {
                         }
                     }
                 }
+                if let Err(e) = s.ops.system.reconcile(&old_clipboard, &s.ops.clipboard) {
+                    s.ops
+                        .status
+                        .push_str(&format!(" · Clipboard not updated: {e}"));
+                }
                 cx.notify()
             });
         })
@@ -566,6 +643,9 @@ impl Workspace {
                 self.ops.clipboard = None
             }
         }
+        if !moves.is_empty() || !removed.is_empty() {
+            cx.global_mut::<Library>().reconcile(&moves, &removed);
+        }
         for pane in &self.panes {
             pane.update(cx, |b, cx| {
                 for i in 0..b.tabs.len() {
@@ -575,7 +655,10 @@ impl Workspace {
                     if let Some(path) = old.ancestors().find(|a| removed.contains(*a)) {
                         tab.history.visit(path.parent().unwrap().to_owned());
                     }
-                    if changed.contains(&old) || old != tab.history.current() {
+                    if changed.contains(&old)
+                        || old != tab.history.current()
+                        || (tab.recursive && changed.iter().any(|path| path.starts_with(&old)))
+                    {
                         b.load_at(i, cx)
                     }
                 }
@@ -626,6 +709,22 @@ impl Workspace {
         if folder {
             options.push(("Open in new tab", "Ctrl+Enter", None));
         }
+        let lib = cx.global::<Library>();
+        options.push((lib.favorite_action(tab), "Ctrl+Shift+D", None));
+        if count == 0 || folder {
+            let target = if folder {
+                let entry = &tab.listing.entries[tab.visible[tab.selected.unwrap()]];
+                Saved::item(entry.path.clone(), true)
+            } else {
+                Saved::bookmark(tab)
+            };
+            let label = if lib.items(Section::Bookmarks).contains(&target) {
+                "Remove bookmark"
+            } else {
+                "Bookmark folder"
+            };
+            options.push((label, if folder { "" } else { "Ctrl+D" }, None));
+        }
         if count > 0 {
             options.extend([
                 ("Copy", "Ctrl+C", Some(Command::Copy)),
@@ -636,16 +735,21 @@ impl Workspace {
             }
             options.push(("Move to Trash", "Del", Some(Command::Trash)));
         }
-        if self.ops.clipboard.is_some() {
-            options.push(("Paste here", "Ctrl+V", Some(Command::Paste)));
-        }
+        options.push((
+            "Paste here",
+            if tab.recursive { "" } else { "Ctrl+V" },
+            Some(Command::Paste),
+        ));
         options.push(("New folder", "Ctrl+Shift+N", Some(Command::New)));
         if !tab.visible.is_empty() {
             options.push(("Select all", "Ctrl+A", None));
         }
+        if count <= 1 {
+            options.push(("Properties", "Alt+Enter", None));
+        }
         options.push(("Refresh", "F5", None));
         let size = window.viewport_size();
-        let left = pos.x.min(size.width - px(246.)).max(px(0.));
+        let left = pos.x.min(size.width - px(286.)).max(px(0.));
         let top = pos
             .y
             .min(size.height - px(34. * options.len() as f32 + 24.))
@@ -654,7 +758,7 @@ impl Workspace {
             .absolute()
             .left(left)
             .top(top)
-            .w(px(240.))
+            .w(px(280.))
             .flex()
             .flex_col()
             .p_1()
@@ -690,12 +794,31 @@ impl Workspace {
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.ops.menu = None;
                         cx.notify();
+                        if label == "Properties" {
+                            s.show_properties(cx);
+                            return;
+                        }
                         if let Some(cmd) = action {
                             s.command(cmd, cx);
                             return;
                         }
                         s.panes[s.active].update(cx, |b, cx| {
                             match label {
+                                "Add to favorites" | "Remove from favorites" => {
+                                    b.toggle_favorites(cx)
+                                }
+                                "Bookmark folder" | "Remove bookmark" if folder => {
+                                    let tab = b.current();
+                                    if let Some(i) = tab.selected {
+                                        let item = &tab.listing.entries[tab.visible[i]];
+                                        if item.folder {
+                                            cx.global_mut::<Library>().toggle_bookmark(
+                                                Saved::item(item.path.clone(), true),
+                                            );
+                                        }
+                                    }
+                                }
+                                "Bookmark folder" | "Remove bookmark" => b.toggle_bookmark(cx),
                                 "Select all" => b.current_mut().select_all(),
                                 "Refresh" => b.load(cx),
                                 "Open" => {
@@ -819,7 +942,7 @@ impl Workspace {
             let enabled = self.ops.running.is_none()
                 && match cmd {
                     Command::New => true,
-                    Command::Paste => self.ops.clipboard.is_some(),
+                    Command::Paste => true,
                     Command::Rename => count == 1,
                     _ => count > 0,
                 };
@@ -863,6 +986,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.properties.is_some() {
+            return self.properties_card(t, cx);
+        }
         let p = self.ops.prompt.as_ref()?;
         let trash = p.command == Command::Trash;
         let heading = if trash {
@@ -1140,6 +1266,65 @@ mod tests {
     }
 
     #[gpui::test]
+    fn paste_from_another_app_without_internal_selection(cx: &mut TestAppContext) {
+        let src = tempfile::tempdir().unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let file = src.path().join("sample.txt");
+        fs::write(&file, "from clipboard").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(dest.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        ws.update(cx, |w, _| {
+            assert!(w.ops.clipboard.is_none());
+            w.ops
+                .system
+                .publish(&(vec![file.clone()], super::Transfer::Copy))
+                .unwrap();
+        });
+        cx.simulate_keystrokes("ctrl-v");
+        cx.run_until_parked();
+        assert_eq!(
+            fs::read_to_string(dest.path().join("sample.txt")).unwrap(),
+            "from clipboard"
+        );
+        assert!(file.exists());
+        fs::write(dest.path().join("sample.txt"), "existing").unwrap();
+        cx.simulate_keystrokes("ctrl-v");
+        cx.run_until_parked();
+        assert_eq!(
+            fs::read_to_string(dest.path().join("sample.txt")).unwrap(),
+            "existing"
+        );
+        ws.read_with(cx, |w, _| assert!(w.ops.failed));
+    }
+    #[gpui::test]
+    fn external_drops_copy_to_folder_and_background(cx: &mut TestAppContext) {
+        use gpui::{ExternalPaths, FileDropEvent};
+        let tmp = fixture();
+        let src = tempfile::tempdir().unwrap();
+        let paths = [src.path().join("one.txt"), src.path().join("two.txt")];
+        for path in &paths {
+            fs::write(path, "external").unwrap();
+        }
+        let (_ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        for (row, dir) in [("row-0", "out"), ("row-1", "")] {
+            let position = cx.debug_bounds(row).unwrap().center();
+            cx.simulate_event(FileDropEvent::Entered {
+                position,
+                paths: ExternalPaths(paths.clone().into_iter().collect()),
+            });
+            cx.simulate_event(FileDropEvent::Pending { position });
+            cx.simulate_event(FileDropEvent::Submit { position });
+            cx.run_until_parked();
+            for path in &paths {
+                assert!(path.exists());
+                let target = tmp.path().join(dir).join(path.file_name().unwrap());
+                assert_eq!(fs::read_to_string(target).unwrap(), "external");
+            }
+        }
+    }
+
+    #[gpui::test]
     fn drag_selection_to_folder(cx: &mut TestAppContext) {
         let tmp = fixture();
         let (_ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
@@ -1236,7 +1421,7 @@ mod tests {
         fs::write(tmp.path().join("a.txt"), "hello").unwrap();
         fs::write(tmp.path().join("b.txt"), "world").unwrap();
         let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
-        cx.simulate_keystrokes("down alt-enter tab down ctrl-c tab ctrl-v");
+        cx.simulate_keystrokes("down alt-shift-enter tab down ctrl-c tab ctrl-v");
         cx.run_until_parked();
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "hello");
         assert!(tmp.path().join("a.txt").exists());

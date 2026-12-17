@@ -6,6 +6,7 @@ pub(super) enum PaneEvent {
     Switch,
     OpenOther(PathBuf),
     Menu(Point<Pixels>),
+    Import(Vec<PathBuf>, PathBuf),
     DropFiles {
         paths: Vec<PathBuf>,
         destination: PathBuf,
@@ -78,6 +79,7 @@ impl Workspace {
                 self.focus_pane(index, window, cx);
                 self.show_menu(*pos, cx);
             }
+            PaneEvent::Import(paths, parent) => self.import_files(paths, parent, cx),
             PaneEvent::DropFiles {
                 paths,
                 destination,
@@ -204,7 +206,7 @@ mod tests {
     fn keyboard_scope_and_restore(cx: &mut TestAppContext) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let (workspace, cx) = cx.add_window_view(|w, cx| Workspace::new(root.clone(), w, cx));
-        cx.simulate_keystrokes("s r c down alt-enter");
+        cx.simulate_keystrokes("s r c down alt-shift-enter");
         cx.run_until_parked();
         workspace.read_with(cx, |s, cx| {
             assert!(s.split);
@@ -309,6 +311,136 @@ mod tests {
         workspace.read_with(cx, |s, _| {
             assert!(!s.split);
             assert_eq!(s.active, 1)
+        });
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::{Library, Section, Workspace};
+    use crate::library::MAX_RECENT;
+    use gpui::{Modifiers, MouseButton, TestAppContext};
+    use std::fs;
+    #[gpui::test]
+    fn shortcuts_restore_search_in_other_pane(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("docs")).unwrap();
+        fs::write(tmp.path().join("docs/test.txt"), "hi").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-f t x t");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-d down ctrl-shift-d");
+        cx.run_until_parked();
+        ws.read_with(cx, |_, cx| {
+            let lib = cx.global::<Library>();
+            assert_eq!(lib.items(Section::Bookmarks).len(), 1);
+            assert_eq!(
+                lib.items(Section::Favorites)[0].path,
+                tmp.path().join("docs/test.txt")
+            );
+        });
+        cx.simulate_keystrokes("f6 tab");
+        cx.run_until_parked();
+        let pos = cx.debug_bounds("Bookmarks-0").unwrap().center();
+        cx.simulate_click(pos, Modifiers::none());
+        cx.run_until_parked();
+        ws.read_with(cx, |w, cx| {
+            assert_eq!(w.active, 1);
+            let tab = w.panes[1].read(cx).current();
+            assert_eq!(tab.query, "txt");
+            assert!(tab.recursive);
+            assert_eq!(tab.visible.len(), 1);
+        });
+        let remove = cx.debug_bounds("remove-Favorites-0").unwrap().center();
+        cx.simulate_click(remove, Modifiers::none());
+        cx.run_until_parked();
+        ws.read_with(cx, |_, cx| {
+            assert!(cx.global::<Library>().items(Section::Favorites).is_empty())
+        });
+        assert!(tmp.path().join("docs/test.txt").exists());
+    }
+    #[gpui::test]
+    fn recent_records_only_success_and_can_be_cleared(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("a.txt");
+        fs::write(&file, "hi").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        let pane = ws.read_with(cx, |s, _| s.panes[0].clone());
+        pane.update(cx, |s, cx| {
+            s.launch_with(
+                file.clone(),
+                |_| Err(std::io::Error::other("mock failure")),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(cx.global::<Library>().items(Section::Recent).is_empty());
+            for i in 0..MAX_RECENT + 3 {
+                Library::record(tmp.path().join(i.to_string()), cx);
+            }
+            Library::record(file.clone(), cx);
+            Library::record(tmp.path().join("another"), cx);
+        });
+        pane.update(cx, |s, cx| s.launch_with(file.clone(), |_| Ok(()), cx));
+        cx.run_until_parked();
+        ws.read_with(cx, |_, cx| {
+            let list = cx.global::<Library>().items(Section::Recent);
+            assert_eq!(list.len(), MAX_RECENT);
+            assert_eq!(list[0].path, file);
+            assert_eq!(list.iter().filter(|e| e.path == file).count(), 1);
+        });
+        assert!(cx.debug_bounds("Recent files-4").is_none());
+        let expand = cx.debug_bounds("more-recent").unwrap().center();
+        cx.simulate_click(expand, Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("Recent files-4").is_some());
+        let clear = cx.debug_bounds("clear-recents").unwrap().center();
+        cx.simulate_click(clear, Modifiers::none());
+        cx.run_until_parked();
+        ws.read_with(cx, |_, cx| {
+            assert!(cx.global::<Library>().items(Section::Recent).is_empty())
+        });
+        assert!(file.exists());
+    }
+    #[gpui::test]
+    fn context_favorite_tracks_rename_and_undo(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("old")).unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        let pos = cx.debug_bounds("row-0").unwrap().center();
+        cx.simulate_mouse_down(pos, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(pos, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        let add = cx.debug_bounds("menu-Add to favorites").unwrap().center();
+        cx.simulate_click(add, Modifiers::none());
+        cx.run_until_parked();
+        for (keys, expected) in [("f2 n e w enter", "new"), ("ctrl-z", "old")] {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            ws.read_with(cx, |_, cx| {
+                assert_eq!(
+                    cx.global::<Library>().items(Section::Favorites)[0].path,
+                    tmp.path().join(expected)
+                )
+            });
+        }
+        let fav = cx.debug_bounds("Favorites-0").unwrap().center();
+        cx.simulate_click(
+            fav,
+            Modifiers {
+                control: true,
+                ..Modifiers::none()
+            },
+        );
+        cx.run_until_parked();
+        ws.read_with(cx, |w, cx| {
+            let b = w.panes[0].read(cx);
+            assert_eq!(b.tabs.len(), 2);
+            assert_eq!(b.current().history.current(), tmp.path().join("old"));
         });
     }
 }

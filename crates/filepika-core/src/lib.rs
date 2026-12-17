@@ -1,4 +1,5 @@
 pub mod operations;
+pub mod search;
 
 use std::{
     fs, io,
@@ -12,9 +13,38 @@ pub struct Entry {
     pub folder: bool,
     pub size: Option<u64>,
     pub hidden: bool,
+    pub modified: Option<std::time::SystemTime>,
     key: String,
 }
 
+impl Entry {
+    fn from_item(item: fs::DirEntry, info: Option<fs::Metadata>) -> Self {
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().into_owned();
+
+        let folder = match info.as_ref() {
+            Some(m) if !m.is_symlink() => m.is_dir(),
+            _ => path.is_dir(),
+        };
+        let size = info.as_ref().filter(|m| m.is_file()).map(|m| m.len());
+        let hidden = name.starts_with('.');
+        #[cfg(windows)]
+        let hidden = hidden
+            || info.as_ref().is_some_and(|m| {
+                use std::os::windows::fs::MetadataExt;
+                m.file_attributes() & 2 != 0
+            });
+        Entry {
+            modified: info.as_ref().and_then(|m| m.modified().ok()),
+            path,
+            key: name.to_lowercase(),
+            name,
+            folder,
+            size,
+            hidden,
+        }
+    }
+}
 #[derive(Default)]
 pub struct Listing {
     pub entries: Vec<Entry>,
@@ -29,29 +59,8 @@ impl Listing {
                 listing.skipped += 1;
                 continue;
             };
-            let path = item.path();
-            let name = item.file_name().to_string_lossy().into_owned();
             let info = item.metadata().ok();
-            let folder = match info.as_ref() {
-                Some(m) if !m.is_symlink() => m.is_dir(),
-                _ => path.is_dir(),
-            };
-            let size = info.as_ref().filter(|m| m.is_file()).map(|m| m.len());
-            let hidden = name.starts_with('.');
-            #[cfg(windows)]
-            let hidden = hidden
-                || info.as_ref().is_some_and(|m| {
-                    use std::os::windows::fs::MetadataExt;
-                    m.file_attributes() & 2 != 0
-                });
-            listing.entries.push(Entry {
-                path,
-                key: name.to_lowercase(),
-                name,
-                folder,
-                size,
-                hidden,
-            });
+            listing.entries.push(Entry::from_item(item, info));
         }
         listing.entries.sort_unstable_by(|a, b| {
             b.folder

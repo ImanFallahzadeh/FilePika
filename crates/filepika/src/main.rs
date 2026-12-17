@@ -1,8 +1,14 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-use filepika_core::{History, Listing};
+use filepika_core::{
+    History, Listing,
+    search::{LIMIT, Query, Sort},
+};
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
+mod library;
+mod native;
+use library::{Library, Saved, Section};
 mod panes;
 mod tabs;
 use panes::{PaneEvent, Workspace};
@@ -24,6 +30,10 @@ struct Browser {
 
 impl Browser {
     fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if cx.try_global::<Library>().is_none() {
+            cx.set_global(Library::load());
+        }
+        cx.observe_global::<Library>(|_, cx| cx.notify()).detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let places: Vec<_> = [
@@ -54,12 +64,12 @@ impl Browser {
     }
     fn visit(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.current_mut().history.visit(path);
-        self.current_mut().query.clear();
+        self.current_mut().reset_query();
         self.load(cx);
     }
     fn step(&mut self, n: isize, cx: &mut Context<Self>) {
         if self.current_mut().history.step(n) {
-            self.current_mut().query.clear();
+            self.current_mut().reset_query();
             self.load(cx);
         }
     }
@@ -82,6 +92,68 @@ impl Browser {
         tab.listing = Listing::default();
         tab.clear_selection();
         cx.notify();
+        tab.search_task = None;
+        tab.scroll = UniformListScrollHandle::new();
+        if tab.recursive {
+            if tab.query.trim().is_empty() {
+                tab.busy = false;
+                return;
+            }
+            let query = match Query::parse(&tab.query) {
+                Ok(q) => q,
+                Err(message) => {
+                    tab.error = Some(message.to_owned());
+                    tab.busy = false;
+                    return;
+                }
+            };
+            let hidden = tab.hidden;
+            // Dropping the tab task closes the receiver and cancels an obsolete walk.
+            tab.search_task = Some(cx.spawn(async move |this, cx| {
+                #[cfg(not(test))]
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(150))
+                    .await;
+                let (tx, rx) = async_channel::unbounded();
+                let scan = cx.background_executor().spawn(async move {
+                    query.scan(
+                        &path,
+                        hidden,
+                        || tx.is_closed(),
+                        |batch| {
+                            let _ = tx.try_send(batch);
+                        },
+                    )
+                });
+                while let Ok(batch) = rx.recv().await {
+                    if !this
+                        .update(cx, |s, cx| {
+                            let Some(tab) = s.request_tab(key) else {
+                                return false;
+                            };
+                            let start = tab.listing.entries.len();
+                            tab.listing.entries.extend(batch);
+                            tab.visible.extend(start..tab.listing.entries.len());
+                            cx.notify();
+                            true
+                        })
+                        .unwrap_or(false)
+                    {
+                        return;
+                    }
+                }
+                let totals = scan.await;
+                let _ = this.update(cx, |s, cx| {
+                    if let Some(tab) = s.request_tab(key) {
+                        tab.listing.skipped = totals.skipped;
+                        tab.busy = false;
+                        tab.resort();
+                        cx.notify();
+                    }
+                });
+            }));
+            return;
+        }
         let scan = cx.background_spawn(async move { Listing::read(&path) });
         cx.spawn(async move |this, cx| {
             let result = scan.await;
@@ -100,7 +172,19 @@ impl Browser {
         })
         .detach();
     }
+    fn toggle_search(&mut self, cx: &mut Context<Self>) {
+        if self.current().recursive {
+            self.current_mut().reset_query();
+        } else {
+            self.current_mut().recursive = true;
+        }
+        self.load(cx);
+    }
     fn filter(&mut self, cx: &mut Context<Self>) {
+        if self.current().recursive {
+            self.load(cx);
+            return;
+        }
         self.current_mut().refilter();
         cx.notify();
     }
@@ -146,10 +230,32 @@ impl Browser {
             self.visit(path, cx);
             return;
         }
+        self.launch_file(path, cx);
+    }
+    fn launch_file(&self, path: PathBuf, cx: &mut Context<Self>) {
+        self.launch_with(path, |p| open::that(p), cx)
+    }
+    fn launch_with(
+        &self,
+        path: PathBuf,
+        launch: impl FnOnce(&std::path::Path) -> std::io::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let key = (self.current().id, self.current().generation);
-        let task = cx.background_spawn(async move { open::that(path) });
-        cx.spawn(async move |this, cx| {
-            if let Err(e) = task.await {
+        let task = cx.background_spawn(async move {
+            if !path.is_file() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "File is missing or inaccessible.",
+                ));
+            }
+            launch(&path).map(|_| path)
+        });
+        cx.spawn(async move |this, cx| match task.await {
+            Ok(path) => {
+                cx.update(|cx| Library::record(path, cx));
+            }
+            Err(e) => {
                 let _ = this.update(cx, |s, cx| {
                     if let Some(tab) = s.request_tab(key) {
                         tab.error = Some(e.to_string());
@@ -175,7 +281,7 @@ impl Browser {
         let k = &event.keystroke;
         if k.modifiers.alt {
             match k.key.as_str() {
-                "enter" => {
+                "enter" if k.modifiers.shift => {
                     let tab = self.current();
                     if let Some(i) = tab.selected.and_then(|i| tab.visible.get(i))
                         && let entry = &tab.listing.entries[*i]
@@ -223,6 +329,9 @@ impl Browser {
                     );
                 }
                 "l" if k.modifiers.shift => self.toggle_theme(cx),
+                "f" => self.toggle_search(cx),
+                "d" if !event.is_held && k.modifiers.shift => self.toggle_favorites(cx),
+                "d" if !event.is_held => self.toggle_bookmark(cx),
                 "g" => self.toggle_grid(cx),
                 "o" => self.choose(cx),
                 "r" => self.load(cx),
@@ -252,8 +361,9 @@ impl Browser {
                 self.current_mut().query.pop();
                 self.filter(cx)
             }
+            "escape" if self.current().recursive => self.toggle_search(cx),
             "escape" => {
-                self.current_mut().query.clear();
+                self.current_mut().reset_query();
                 self.filter(cx)
             }
             "up" | "down" | "left" | "right"

@@ -11,6 +11,10 @@ pub(super) struct Tab {
     anchor: Option<usize>,
     pub scroll: UniformListScrollHandle,
     pub query: String,
+    pub recursive: bool,
+    pub search_task: Option<Task<()>>,
+    pub sort: Sort,
+    pub descending: bool,
     pub hidden: bool,
     pub grid: bool,
     pub preview: bool,
@@ -31,6 +35,10 @@ impl Tab {
             anchor: None,
             scroll: UniformListScrollHandle::new(),
             query: String::new(),
+            recursive: false,
+            search_task: None,
+            sort: Sort::Name,
+            descending: false,
             hidden: false,
             grid: false,
             preview: false,
@@ -40,9 +48,46 @@ impl Tab {
             generation: 0,
         }
     }
+    pub fn reset_query(&mut self) {
+        self.query.clear();
+        self.recursive = false;
+    }
+    pub fn change_sort(&mut self, sort: Sort) {
+        self.descending = sort == self.sort && !self.descending;
+        self.sort = sort;
+        self.resort();
+    }
+    pub fn resort(&mut self) {
+        let marked: BTreeSet<_> = self.marked.iter().map(|&i| self.visible[i]).collect();
+        let lead = self.selected.map(|i| self.visible[i]);
+        let anchor = self.anchor.map(|i| self.visible[i]);
+        self.sort
+            .apply(&self.listing, &mut self.visible, self.descending);
+        self.marked.clear();
+        for (i, &id) in self.visible.iter().enumerate() {
+            if marked.contains(&id) {
+                self.marked.insert(i);
+            }
+            if Some(id) == lead {
+                self.selected = Some(i);
+            }
+            if Some(id) == anchor {
+                self.anchor = Some(i);
+            }
+        }
+        self.scroll = UniformListScrollHandle::new();
+        if let Some(i) = self.selected {
+            self.scroll
+                .scroll_to_item(i / self.columns.max(1), ScrollStrategy::Nearest);
+        }
+    }
     pub fn refilter(&mut self) {
         if !self.busy {
             self.visible = self.listing.visible(&self.query, self.hidden);
+            if self.sort != Sort::Name || self.descending {
+                self.sort
+                    .apply(&self.listing, &mut self.visible, self.descending);
+            }
         }
         self.clear_selection();
         self.scroll = UniformListScrollHandle::new();
@@ -79,10 +124,24 @@ impl Tab {
         self.selected = self.marked.last().copied();
         self.anchor = self.marked.first().copied();
     }
-    pub fn selected_paths(&self) -> Vec<PathBuf> {
-        self.marked
+    pub fn selected_entries(&self) -> Vec<&filepika_core::Entry> {
+        let mut entries: Vec<_> = self
+            .marked
             .iter()
-            .map(|&i| self.listing.entries[self.visible[i]].path.clone())
+            .map(|&i| &self.listing.entries[self.visible[i]])
+            .collect();
+        if self.recursive && entries.len() > 1 {
+            // A selected folder already covers all matching descendants in the batch.
+            let selected: std::collections::HashSet<_> =
+                entries.iter().map(|e| e.path.as_path()).collect();
+            entries.retain(|e| !e.path.ancestors().skip(1).any(|dir| selected.contains(dir)));
+        }
+        entries
+    }
+    pub fn selected_paths(&self) -> Vec<PathBuf> {
+        self.selected_entries()
+            .into_iter()
+            .map(|e| e.path.clone())
             .collect()
     }
 }

@@ -2,6 +2,9 @@ use super::*;
 use theme::{Palette, Theme};
 const SUN: &str = "M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.5 6.5M17.5 17.5L19 19M19 5L17.5 6.5M5 19L6.5 17.5";
 const MOON: &str = "M21 14A9 9 0 0 1 10 3A9 9 0 1 0 21 14Z";
+const BOOKMARK: &str = "M6 4Q6 3 7 3H17Q18 3 18 4V21L12 16L6 21Z";
+const STAR: &str = "M12 3L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z";
+const CLOCK: &str = "M3 12A9 9 0 1 0 12 3A9 9 0 0 0 3 12M12 7V12L16 14";
 const SEARCH: &str = "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21";
 const EYE: &str = "M2 12Q12 -2 22 12Q12 26 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12";
 fn icon(path: &str, color: u32) -> Svg {
@@ -161,6 +164,168 @@ impl Browser {
                 })),
         )
     }
+    fn saved_section(&self, section: Section, t: Palette, cx: &mut Context<Self>) -> Div {
+        let (title, shape, color, action) = match section {
+            Section::Favorites => ("Favorites", STAR, 0xe8a338, "favorite-selection"),
+            Section::Bookmarks => ("Bookmarks", BOOKMARK, t.blue, "bookmark-view"),
+            Section::Recent => ("Recent files", CLOCK, t.mint, "clear-recents"),
+        };
+        let library = cx.global::<Library>();
+        let items = library.items(section);
+        let collapsed = library.collapsed[section as usize];
+        let recent = section == Section::Recent;
+        let header = row()
+            .h(px(32.))
+            .px_1()
+            .child(
+                row()
+                    .id(title)
+                    .debug_selector(move || title.into())
+                    .flex_1()
+                    .cursor_pointer()
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .hover(move |el| el.text_color(rgb(t.text)))
+                    .child(icon(shape, color).size(px(15.)))
+                    .child(title)
+                    .child(
+                        icon(
+                            if collapsed {
+                                "M9 6L15 12L9 18"
+                            } else {
+                                "M6 9L12 15L18 9"
+                            },
+                            t.muted,
+                        )
+                        .size(px(12.)),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let state = &mut cx.global_mut::<Library>().collapsed[section as usize];
+                        *state = !*state;
+                    })),
+            )
+            .when(!recent || !items.is_empty(), |el| {
+                el.child(
+                    control(t, action)
+                        .px_1()
+                        .h(px(24.))
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .when(recent, |el| el.child("Clear"))
+                        .when(!recent, |el| {
+                            el.child(icon("M5 12H19M12 5V19", t.muted).size(px(16.)))
+                        })
+                        .on_click(cx.listener(move |s, _, _, cx| match section {
+                            Section::Favorites => s.toggle_favorites(cx),
+                            Section::Bookmarks => s.toggle_bookmark(cx),
+                            Section::Recent => cx.global_mut::<Library>().clear_recent(),
+                        })),
+                )
+            });
+        let mut group = div().mb_1().child(header);
+        if collapsed {
+            return group;
+        }
+        const PREVIEW_COUNT: usize = 4;
+        let expanded = library.show_all_recent;
+        let visible = if recent && !expanded {
+            PREVIEW_COUNT
+        } else {
+            items.len()
+        };
+        for (i, entry) in items.iter().take(visible).enumerate() {
+            let target = entry.clone();
+            let remove = entry.clone();
+            let active = entry.folder
+                && entry.path == self.current().history.current()
+                && (section != Section::Bookmarks || entry == &Saved::bookmark(self.current()));
+            let file_icon = if entry.recursive || !entry.query.is_empty() {
+                SEARCH
+            } else if entry.folder {
+                FOLDER
+            } else {
+                FILE
+            };
+            let parent = entry
+                .path
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            group = group.child(
+                row()
+                    .rounded_md()
+                    .px_1()
+                    .gap_1()
+                    .when(active, |el| el.bg(rgb(t.active)))
+                    .child(
+                        row()
+                            .id((title, i))
+                            .debug_selector(move || format!("{title}-{i}"))
+                            .h(px(43.))
+                            .flex_1()
+                            .min_w_0()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(move |el| el.bg(rgb(t.hover)))
+                            .child(
+                                icon(file_icon, if active { t.accent } else { t.muted })
+                                    .size(px(15.)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .child(div().truncate().child(entry.name()))
+                                    .child(div().truncate().text_color(rgb(t.muted)).child(parent)),
+                            )
+                            .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
+                                w.focus(&s.focus, cx);
+                                s.open_saved(
+                                    section,
+                                    &target,
+                                    e.modifiers().control || e.modifiers().platform,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id((action, i))
+                            .debug_selector(move || format!("remove-{title}-{i}"))
+                            .size(px(19.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .rounded_md()
+                            .hover(move |el| el.bg(rgb(t.hover)))
+                            .child(icon("M6 6L18 18M6 18L18 6", t.muted).size(px(13.)))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.global_mut::<Library>().remove(section, &remove)
+                            })),
+                    ),
+            );
+        }
+        if recent && items.len() > PREVIEW_COUNT {
+            group = group.child(
+                control(t, "more-recent")
+                    .text_xs()
+                    .text_color(rgb(t.accent))
+                    .child(if expanded {
+                        "Show less".to_owned()
+                    } else {
+                        format!("Show all {}", items.len())
+                    })
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.global_mut::<Library>().show_all_recent = !expanded
+                    })),
+            );
+        }
+        group
+    }
+
     pub(super) fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let dark = self.theme == Theme::Dark;
         let root = self.current().history.current().ancestors().last().unwrap();
@@ -174,8 +339,15 @@ impl Browser {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .when_some(cx.global::<Library>().warning.clone(), |el, message| {
+                el.child(div().text_color(rgb(t.error)).text_xs().child(message))
+            })
+            .child(self.saved_section(Section::Favorites, t, cx))
+            .child(self.saved_section(Section::Bookmarks, t, cx))
+            .child(self.saved_section(Section::Recent, t, cx))
             .child(
                 div()
+                    .mt_3()
                     .text_xs()
                     .text_color(rgb(t.muted))
                     .px_3()
@@ -347,6 +519,17 @@ impl Browser {
                 .on_click(cx.listener(|s, _, _, cx| s.up(cx))),
         )
         .child(trail)
+        .child({
+            let saved = cx
+                .global::<Library>()
+                .items(Section::Bookmarks)
+                .contains(&Saved::bookmark(self.current()));
+            control(t, "bookmark")
+                .px_2()
+                .when(saved, |el| el.bg(rgb(t.active)))
+                .child(icon(BOOKMARK, if saved { t.accent } else { t.muted }))
+                .on_click(cx.listener(|s, _, _, cx| s.toggle_bookmark(cx)))
+        })
         .child(
             control(t, "refresh")
                 .px_2()
@@ -495,6 +678,7 @@ impl Browser {
         let selected = self.current().marked.contains(&i);
         let source = cx.entity();
         let destination = item.path.clone();
+        let external_destination = destination.clone();
         let visual = match thumbnail {
             Some(preview::Content::Picture(image, ..)) => img(image)
                 .w(px(if grid { 106. } else { 30. }))
@@ -507,11 +691,23 @@ impl Browser {
                 .size(px(if grid { 46. } else { 20. }))
                 .into_any_element(),
         };
-        let name = div()
+        let mut name = div()
             .min_w_0()
-            .truncate()
             .when(item.hidden, |el| el.text_color(rgb(t.muted)))
-            .child(item.name.clone());
+            .child(div().truncate().child(item.name.clone()));
+        if self.current().recursive
+            && let Some(parent) = item.path.parent()
+            && let Ok(relative) = parent.strip_prefix(self.current().history.current())
+            && !relative.as_os_str().is_empty()
+        {
+            name = name.child(
+                div()
+                    .text_xs()
+                    .truncate()
+                    .text_color(rgb(t.muted))
+                    .child(relative.display().to_string()),
+            );
+        }
         row()
             .id(("entry", i))
             .debug_selector(|| format!("row-{i}"))
@@ -553,6 +749,16 @@ impl Browser {
                         .child(kind),
                 )
             })
+            .when(!grid && !self.split && !self.current().preview, |el| {
+                el.child(
+                    div().w(px(108.)).text_xs().text_color(rgb(t.muted)).child(
+                        item.modified
+                            .and_then(filepika_core::search::local_date)
+                            .map(|d| d.to_string())
+                            .unwrap_or_default(),
+                    ),
+                )
+            })
             .when(!grid, |el| {
                 el.child(
                     div()
@@ -568,14 +774,35 @@ impl Browser {
                         s.current_mut().select(i, false, false);
                         cx.notify();
                     }
-                    s.current().selected_paths()
+                    FileDragPaths::new(
+                        s.current()
+                            .selected_entries()
+                            .into_iter()
+                            .map(|e| (e.path.clone(), e.folder)),
+                    )
                 });
-                let count = paths.len();
+                let count = paths.entries().len();
                 let _ = drag.0.set(paths);
                 cx.new(|_| DragBadge { count, offset })
             })
+            .external_drag_payload(|drag: &FileDrag, _, _| {
+                drag.0.get().cloned().map(ExternalDragPayload::Files)
+            })
             .when(item.folder, |el| {
-                el.drag_over::<FileDrag>(move |style, _, _, _| {
+                el.drag_over::<ExternalPaths>(move |style, _, _, _| {
+                    style
+                        .bg(rgb(t.active))
+                        .border_1()
+                        .border_color(rgb(t.accent))
+                })
+                .on_drop(cx.listener(move |_, paths: &ExternalPaths, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(PaneEvent::Import(
+                        paths.paths().to_vec(),
+                        external_destination.clone(),
+                    ));
+                }))
+                .drag_over::<FileDrag>(move |style, _, _, _| {
                     style
                         .bg(rgb(t.active))
                         .border_1()
@@ -624,7 +851,7 @@ impl Browser {
             }))
     }
 }
-struct FileDrag(std::cell::OnceCell<Vec<PathBuf>>);
+struct FileDrag(std::cell::OnceCell<FileDragPaths>);
 struct DragBadge {
     count: usize,
     offset: Point<Pixels>,
@@ -649,11 +876,21 @@ impl Render for DragBadge {
 }
 
 impl FileDrag {
+    fn paths(&self) -> Option<Vec<PathBuf>> {
+        Some(
+            self.0
+                .get()?
+                .entries()
+                .iter()
+                .map(|(p, _)| p.clone())
+                .collect(),
+        )
+    }
     fn drop_into(&self, destination: PathBuf, w: &Window, cx: &mut Context<Browser>) {
         cx.stop_propagation();
-        if let Some(paths) = self.0.get() {
+        if let Some(paths) = self.paths() {
             cx.emit(PaneEvent::DropFiles {
-                paths: paths.clone(),
+                paths,
                 destination,
                 moving: w.modifiers().shift,
             })
@@ -696,7 +933,14 @@ impl Render for Browser {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let message = if self.current().busy {
+        let recursive = self.current().recursive;
+        let message = if recursive && self.current().busy {
+            "Searching subfolders…"
+        } else if recursive && self.current().query.trim().is_empty() {
+            "Type a name or filter to search"
+        } else if recursive && self.current().error.is_some() {
+            "Check the search filters"
+        } else if self.current().busy {
             "Loading…"
         } else if self.current().error.is_some() {
             "Unable to show folder"
@@ -710,8 +954,14 @@ impl Render for Browser {
             1 => "1 item".to_owned(),
             _ => format!("{total} items"),
         };
+        if recursive && self.current().busy {
+            count.push_str(" · Searching…");
+        }
+        if recursive && total == LIMIT {
+            count.push_str(" · Limit reached");
+        }
         if self.current().listing.skipped > 0 {
-            count += &format!("   ·   {} unreadable", self.current().listing.skipped)
+            count += &format!("   ·   {} skipped", self.current().listing.skipped)
         }
         let wide = !self.split && window.viewport_size().width > px(880.);
         let filter = row()
@@ -719,7 +969,8 @@ impl Render for Browser {
             .debug_selector(|| "filter".into())
             .px_3()
             .h(px(36.))
-            .w(px(if wide { 236. } else { 168. }))
+            .w(px(if wide { 206. } else { 150. }))
+            .when(recursive, |el| el.flex_1().min_w_0())
             .when(self.split, |el| el.flex_1().min_w_0())
             .bg(rgb(t.surface))
             .rounded_lg()
@@ -743,9 +994,26 @@ impl Render for Browser {
                         t.text
                     }))
                     .child(if self.current().query.is_empty() {
-                        "Type to filter".to_owned()
+                        if recursive {
+                            "Search subfolders"
+                        } else {
+                            "Type to filter"
+                        }
+                        .to_owned()
                     } else {
-                        self.current().query.clone()
+                        let query = &self.current().query;
+                        let max_chars = if self.split {
+                            16
+                        } else if recursive {
+                            38
+                        } else {
+                            22
+                        };
+                        if let Some((last, _)) = query.char_indices().rev().nth(max_chars) {
+                            format!("…{}", &query[last..])
+                        } else {
+                            query.clone()
+                        }
                     }),
             )
             .when(!self.current().query.is_empty(), |el| {
@@ -760,11 +1028,27 @@ impl Render for Browser {
                         })),
                 )
             });
+        const DEEP_SEARCH: &str =
+            "M3 4H9L12 7H21V12M3 4V20H10M17 13A3.5 3.5 0 1 0 17 20A3.5 3.5 0 1 0 17 13M20 19L23 22";
+        let search_button = control(t, "recursive")
+            .px_2()
+            .when(recursive, |el| {
+                el.bg(rgb(t.active)).text_color(rgb(t.accent))
+            })
+            .child(icon(
+                DEEP_SEARCH,
+                if recursive { t.accent } else { t.muted },
+            ))
+            .when(wide, |el| {
+                el.text_xs()
+                    .child(if recursive { "Exit search" } else { "Search" })
+            })
+            .on_click(cx.listener(|s, _, _, cx| s.toggle_search(cx)));
         let header = row()
-            .h(px(74.))
+            .h(px(68.))
             .flex_shrink_0()
             .px_5()
-            .when(!self.split, |el| {
+            .when(!self.split && !recursive, |el| {
                 el.child(
                     div()
                         .flex_1()
@@ -776,6 +1060,7 @@ impl Render for Browser {
                 )
             })
             .child(filter)
+            .child(search_button)
             .child(
                 control(t, "grid-toggle")
                     .px_2()
@@ -828,6 +1113,63 @@ impl Render for Browser {
                         s.filter(cx)
                     })),
             );
+        let hint = if self.split {
+            "ext:pdf  size:>1mb  after:2026-01-01"
+        } else {
+            "Subfolders included   ·   ext:pdf,jpg   size:>1mb   after:2026-01-01   before:2027-01-01   ·   Esc to exit"
+        };
+        let search_help = div()
+            .px_2()
+            .pb_2()
+            .text_xs()
+            .text_color(rgb(t.muted))
+            .child(hint);
+        let sort_bar = row()
+            .h(px(32.))
+            .flex_shrink_0()
+            .px_3()
+            .rounded_md()
+            .bg(rgb(t.surface))
+            .text_xs()
+            .text_color(rgb(t.muted))
+            .children(
+                [Sort::Name, Sort::Kind, Sort::Modified, Sort::Size]
+                    .into_iter()
+                    .map(|sort| {
+                        let active = sort == self.current().sort;
+                        let compact = grid || self.split || preview;
+                        let arrow = if !active {
+                            ""
+                        } else if self.current().descending {
+                            " ↓"
+                        } else {
+                            " ↑"
+                        };
+                        div()
+                            .id(("sort", sort as usize))
+                            .debug_selector(move || format!("sort-{}", sort.label()))
+                            .cursor_pointer()
+                            .hover(move |el| el.text_color(rgb(t.text)))
+                            .when(active, |el| {
+                                el.text_color(rgb(t.accent))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .when(compact || sort == Sort::Name, |el| el.flex_1())
+                            .when(!compact && sort != Sort::Name, |el| {
+                                el.w(px(match sort {
+                                    Sort::Kind => 90.,
+                                    Sort::Modified => 108.,
+                                    _ => 92.,
+                                }))
+                            })
+                            .when(sort == Sort::Size, |el| el.text_right())
+                            .child(format!("{}{arrow}", sort.label()))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.current_mut().change_sort(sort);
+                                cx.notify()
+                            }))
+                    }),
+            );
         let table = div()
             .on_mouse_down(
                 MouseButton::Right,
@@ -837,6 +1179,13 @@ impl Render for Browser {
                     cx.notify();
                 }),
             )
+            .on_drop(cx.listener(|s, paths: &ExternalPaths, _, cx| {
+                cx.stop_propagation();
+                cx.emit(PaneEvent::Import(
+                    paths.paths().to_vec(),
+                    s.current().history.current().to_owned(),
+                ));
+            }))
             .on_drop(cx.listener(|s, drag: &FileDrag, w, cx| {
                 drag.drop_into(s.current().history.current().to_owned(), w, cx)
             }))
@@ -846,23 +1195,8 @@ impl Render for Browser {
             .flex()
             .flex_col()
             .min_w_0()
-            .when(!grid, |el| {
-                el.child(
-                    row()
-                        .h(px(32.))
-                        .flex_shrink_0()
-                        .px_3()
-                        .rounded_md()
-                        .bg(rgb(t.surface))
-                        .text_xs()
-                        .text_color(rgb(t.muted))
-                        .child(div().flex_1().child("Name"))
-                        .when(!self.split && !preview, |el| {
-                            el.child(div().w(px(90.)).child("Type"))
-                        })
-                        .child(div().w(px(92.)).text_right().child("Size")),
-                )
-            })
+            .when(recursive, |el| el.child(search_help))
+            .child(sort_bar)
             .when_some(self.current().error.clone(), |el, e| {
                 el.child(div().px_3().py_2().text_color(rgb(t.error)).child(e))
             })
@@ -930,8 +1264,27 @@ impl Render for Browser {
                 )
             })
             .child(count);
-        div()
-            .size_full()
+        let root = div();
+        #[cfg(all(any(windows, target_os = "linux"), not(test)))]
+        let root =
+            root.on_drag_move::<FileDrag>(cx.listener(|s, e: &DragMoveEvent<FileDrag>, w, cx| {
+                #[cfg(target_os = "linux")]
+                if cx.compositor_name() != "X11" {
+                    return;
+                }
+                let viewport = Bounds::new(Point::default(), w.viewport_size());
+                if e.event.pressed_button == Some(MouseButton::Left)
+                    && !viewport.contains(&e.event.position)
+                    && let Some(paths) = e.drag(cx).paths()
+                {
+                    cx.stop_active_drag(w);
+                    if let Err(err) = native::drag_out(paths) {
+                        s.current_mut().error = Some(err.to_string());
+                        cx.notify();
+                    }
+                }
+            }));
+        root.size_full()
             .flex()
             .bg(rgb(t.canvas))
             .text_color(rgb(t.text))

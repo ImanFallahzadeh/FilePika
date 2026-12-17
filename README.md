@@ -56,6 +56,40 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
 
+## Favorites, bookmarks and recent files
+
+The sidebar is shared across tabs and panes. Click a section heading to collapse it. Click a saved folder to open it in the active pane or Ctrl+click to open it in a new tab.
+
+| Section | How to use it |
+| --- | --- |
+| Favorites | Select files or folders and press **Ctrl+Shift+D** or use the right-click menu. With nothing selected, this toggles the current folder. A mixed selection adds any missing favorites. Repeat to remove the group. |
+| Bookmarks | Press **Ctrl+D** or click the bookmark icon by the path to save the current folder, filter, search mode and hidden-file setting. Repeat to remove the bookmark. Right-click a folder to bookmark it directly. |
+| Recent files | The last 20 files handed off successfully to the operating system appear newest first. The sidebar shows four at a time until you click **Show all**. Previews and folder visits are excluded. |
+
+Click **×** beside an entry to remove its shortcut. **Clear** removes the recent history only. Neither action changes the files. FilePika tracks renames and moves made within the app, including changes to parent folders. Moving items to Trash removes their shortcuts. External changes can leave stale shortcuts.
+
+These lists are saved locally in plain text in `FilePika/library.json` under the current user's local data directory. This includes file paths and bookmarked search terms.
+
+## Search, sorting and properties
+
+Type to filter the open folder. For a deeper search, click **Search** or press **Ctrl+F** and type a filename or filters. **Esc** stops the search and returns to the original folder. In search mode Ctrl+V pastes query text. Use the toolbar for file paste.
+
+Try `report ext:pdf,txt size:>1mb after:2026-01-01 before:2027-01-01` to find matching reports modified during 2026.
+
+| Filter | Behavior |
+| --- | --- |
+| `annual report` | Both words must occur in the name, in any order and regardless of case. |
+| `ext:jpg,png` | Match either extension. |
+| `size:>1mb size:<5mb` | Strict bounds on file size. Use whole numbers with B, KB, MB, GB, KiB, MiB or GiB. A number alone means exact bytes. |
+| `after:2026-01-01` | Modified on or after this local date. |
+| `before:2027-01-01` | Modified before this local date. |
+
+Results appear in batches and show relative locations. The scan respects the hidden-items setting, skips links and stops at 10,000 matches. Narrow the query if the limit is reached. Selecting a folder and its descendants processes the folder once, including its contents.
+
+**Sort** by clicking Name, Type, Modified or Size in list or grid view. Click again to reverse the order. Folders stay first. Each tab keeps its own sort order. Size sorting uses file sizes and leaves folders ordered by name.
+
+**Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
+
 ## Grid and preview
 
 Click **Grid** or press <kbd>Ctrl</kbd> + <kbd>G</kbd> to switch between list and grid. Use the arrow keys to move between tiles and hold Shift to extend the selection. Both layouts support drag and drop, right-click actions and image thumbnails.
@@ -66,13 +100,20 @@ Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selectio
 - **Text and source code** show the first 8 KiB of UTF-8 text. Binary files and unsupported formats show file details.
 - **Refresh** with F5 after editing files in another app. Thumbnails are generated in the background and cached in memory.
 
+## System clipboard and native drag and drop
+
+- **Copy between apps.** Select files or folders and press Ctrl+C, then paste in FilePika or a compatible desktop file manager with Ctrl+V. On macOS, use Cmd instead of Ctrl. FilePika reads the current file list on paste. Plain text paths are not treated as files. During recursive search, Ctrl+V pastes query text. Use the toolbar for file paste.
+- **Cut and paste.** Windows exchanges the preferred move effect with Explorer. On macOS and Linux, FilePika tracks its own cut selection and offers file copies to other applications. File lists copied in other apps are imported as copies on those platforms. If publishing fails, a status message indicates that the selection is available only inside FilePika.
+- **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
+- **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
+
 ## File operations
 
 **Select multiple items.** Ctrl+click (Cmd+click on macOS) toggles a row. Shift+click selects a range. Ctrl+Shift+click adds a range. Shift+Up and Shift+Down adjust the range from the keyboard. Ctrl+A selects all visible rows in the active tab.
 
 **Right-click** a selected row to act on the group. Right-click a different row to act on that item alone. Right-click empty space for folder actions. Press Esc to dismiss the menu.
 
-**Drag within FilePika** onto a folder or into the other pane's file list to copy. Hold Shift when dropping to move. Dropping back into the source directory does nothing. Dragging between FilePika and other apps is currently unsupported.
+**Drag within FilePika** onto a folder or into the other pane's file list to copy. Hold Shift when dropping to move. Dropping back into the source directory does nothing.
 
 Copy, cut and Trash support multiple items. Rename takes one item at a time. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
 
@@ -82,7 +123,7 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 | --- | --- | --- |
 | New folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | Type a name and press Enter. |
 | Rename | <kbd>F2</kbd> | The file extension is preserved unless you select the full name with Ctrl+A. |
-| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Store the selected paths in FilePika's internal clipboard. |
+| Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Put the selected files and folders on the system clipboard. |
 | Paste | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Copy or move into the active folder. A successful cut clears the clipboard. |
 | Move to Trash | <kbd>Delete</kbd> | Confirm the selection or press Esc to cancel. |
 
@@ -100,7 +141,7 @@ Both panes share up to 50 undo batches for the current session. Undo removes a n
 
 **Direct Trash actions** clear FilePika history after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
 
-**Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the FilePika clipboard. It does not exchange files with other apps.
+**Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the same clipboard.
 
 Existing items are never replaced. Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
 
@@ -111,7 +152,7 @@ Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders sid
 | Action | Control |
 | --- | --- |
 | Switch the active pane | Click inside a pane or press <kbd>Tab</kbd> |
-| Open a folder on the other side | <kbd>Alt</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Enter</kbd> |
+| Open a folder on the other side | <kbd>Alt</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd> |
 | Return to one pane | <kbd>F6</kbd> keeps the active pane visible |
 
 The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.
