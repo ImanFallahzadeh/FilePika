@@ -72,9 +72,14 @@ Open **Network** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), or searc
 | FTP | 21 | Plain FTP exposes credentials and file contents on the network. Prefer SFTP or FTPS. |
 | SMB | 445 | Enter a hostname, a username such as `DOMAIN\user` and a path such as `share/reports`. |
 
-Enter the host without a URL scheme. Use Tab and Shift+Tab to switch fields and Enter to connect. In the remote browser, open a folder by clicking its row. Click a file to download it into the displayed local folder. To upload, select one local file before opening Network, then navigate to the remote folder and click **Upload**. Press F5 to refresh.
+Enter the host without a URL scheme. Use Tab and Shift+Tab to switch fields and Enter to connect. Double-click a remote folder or click **Open folder** to browse it. Press F5 to refresh. Changing or refreshing the remote folder resets the remote selection.
 
-Transfers in this panel operate on one file at a time and have no Undo. FilePika stages downloads and refuses existing local names. Uploads check for name conflicts before sending data. Concurrent changes and interrupted uploads can leave files on the server. Use **Cancel** or Esc to request cancellation. **Disconnect** clears the session. For multi-file operations, use a mounted drive.
+- **Upload** — Select local files and folders before opening Network. Navigate to the remote destination, check the local count, then click **Upload**.
+- **Download** — Click a remote row to select it. Use checkboxes or Ctrl/Cmd+click to toggle individual items, Shift+click for a range, or Ctrl/Cmd+A for everything in this folder. Click **Download** to copy the selection to the displayed local folder.
+
+Each selected folder keeps its name, subfolders, empty directories and hidden files. Local links and special files are rejected. The status line shows the current top-level item and its position in the batch. **Cancel** or Esc requests cancellation. **Disconnect** clears the session.
+
+FilePika checks for name conflicts before transferring and does not merge existing folders. Downloads are staged together before the final moves, which can partially complete if the filesystem changes. Interrupted uploads may leave completed or partial items on the server. Refresh before retrying. Remote transfers have no Undo.
 
 Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP and SFTP on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
 

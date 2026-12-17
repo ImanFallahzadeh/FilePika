@@ -1,6 +1,8 @@
 use super::{Control, child, invalid, metadata};
 use serde::Deserialize;
 use std::{
+    collections::HashSet,
+    fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -210,6 +212,7 @@ impl Remote {
                     format!("{prefix}KNOWN_HOSTS_FILE"),
                     self.known_hosts.as_ref().unwrap(),
                 )
+                .env(format!("{prefix}SKIP_LINKS"), "true")
                 .env(format!("{prefix}SHELL_TYPE"), "none")
                 .env(format!("{prefix}DISABLE_HASHCHECK"), "true");
                 if self.password.is_empty() {
@@ -287,58 +290,153 @@ impl Remote {
         items.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
         Ok(items)
     }
+    fn copy_command(&self, folder: bool) -> Command {
+        let mut cmd = self.command();
+        if folder {
+            cmd.args(["copy", "--create-empty-src-dirs"]);
+        } else {
+            cmd.arg("copyto");
+        }
+        cmd.arg("--immutable");
+        cmd
+    }
+
     pub fn download(
         &self,
         path: &str,
-        item: &Item,
+        items: &[Item],
         local: &Path,
         c: &Control,
-    ) -> io::Result<PathBuf> {
-        if item.is_dir {
-            return Err(invalid("Choose a file"));
+    ) -> io::Result<()> {
+        c.check()?;
+        if items.is_empty() {
+            return Err(invalid("Select remote files or folders"));
         }
-        let source = join(path, &item.name)?;
-        let target = child(local, &item.name)?;
-        if target.try_exists()? {
-            return Err(invalid("Local name already exists"));
+        let mut names = HashSet::new();
+        for item in items {
+            c.check()?;
+            reserve(&mut names, &item.name)?;
+            match fs::symlink_metadata(child(local, &item.name)?) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+                Ok(_) => {
+                    return Err(invalid(&format!(
+                        "Local name already exists: {}",
+                        item.name
+                    )));
+                }
+            }
         }
+        // Keep every root private until all copies succeed, including empty directories.
         let stage = tempfile::tempdir_in(local)?;
-        let file = stage.path().join("download");
-        let mut cmd = self.command();
-        cmd.arg("copyto")
-            .arg(format!("filepika:{source}"))
-            .arg(&file);
-        self.run(cmd, c, false)?;
-        let meta = metadata(&file)?;
-        if !meta.is_file() || (item.size >= 0 && meta.len() != item.size as u64) {
-            return Err(invalid("Download size changed"));
+        for (i, item) in items.iter().enumerate() {
+            c.check()?;
+            report(c, i, &item.name);
+            let source = join(path, &item.name)?;
+            let output = stage.path().join(&item.name);
+            if item.is_dir {
+                fs::create_dir(&output)?;
+            }
+            let mut cmd = self.copy_command(item.is_dir);
+            cmd.arg(format!("filepika:{source}")).arg(&output);
+            self.run(cmd, c, false)?;
+            let meta = metadata(&output)?;
+            if meta.is_dir() != item.is_dir
+                || (!item.is_dir && item.size >= 0 && meta.len() != item.size as u64)
+            {
+                return Err(invalid("Download type or size changed"));
+            }
         }
         c.check()?;
-        renamore::rename_exclusive(&file, &target)?;
-        Ok(target)
-    }
-    pub fn upload(&self, path: &str, local: &Path, c: &Control) -> io::Result<()> {
-        if !local.is_absolute() || !metadata(local)?.is_file() {
-            return Err(invalid("Choose a regular file"));
+        for (i, item) in items.iter().enumerate() {
+            renamore::rename_exclusive(stage.path().join(&item.name), local.join(&item.name))
+                .map_err(|e| {
+                    io::Error::new(e.kind(), format!("Saved {i} items before failure: {e}"))
+                })?;
         }
-        let name = local
-            .file_name()
-            .and_then(|s| s.to_str())
-            .ok_or_else(|| invalid("Invalid local name"))?;
-        let dest = join(path, name)?;
-        if self
+        Ok(())
+    }
+
+    pub fn upload(&self, path: &str, sources: &[PathBuf], c: &Control) -> io::Result<Vec<Item>> {
+        c.check()?;
+        if sources.is_empty() {
+            return Err(invalid("Select local files or folders"));
+        }
+        let mut names: HashSet<_> = self
             .list(path, c)?
-            .iter()
-            .any(|item| item.name.eq_ignore_ascii_case(name))
-        {
-            return Err(invalid("Remote name already exists"));
+            .into_iter()
+            .map(|e| e.name.to_lowercase())
+            .collect();
+        let mut items = Vec::new();
+        for source in sources {
+            c.check()?;
+            if !source.is_absolute() {
+                return Err(invalid("Expected an absolute source path"));
+            }
+            let name = local_name(source)?;
+            reserve(&mut names, name)?;
+            let meta = metadata(source)?;
+            if meta.is_dir() {
+                check_tree(source, c)?;
+            }
+            items.push(Item {
+                name: name.to_owned(),
+                is_dir: meta.is_dir(),
+                size: if meta.is_dir() { -1 } else { meta.len() as i64 },
+            });
         }
-        let mut cmd = self.command();
-        cmd.args(["copyto", "--immutable"])
-            .arg(local)
-            .arg(format!("filepika:{dest}"));
-        self.run(cmd, c, false).map(|_| ())
+        for (i, (source, item)) in sources.iter().zip(&items).enumerate() {
+            c.check()?;
+            report(c, i, &item.name);
+            let dest = join(path, &item.name)?;
+            // A copy of an empty root has no children to create its destination.
+            if item.is_dir {
+                let mut mkdir = self.command();
+                mkdir.arg("mkdir").arg(format!("filepika:{dest}"));
+                self.run(mkdir, c, false)?;
+            }
+            let mut cmd = self.copy_command(item.is_dir);
+            cmd.arg(source).arg(format!("filepika:{dest}"));
+            self.run(cmd, c, false).map_err(|e| {
+                io::Error::new(e.kind(), format!("{i} completed. {}: {e}", item.name))
+            })?;
+        }
+        Ok(items)
     }
+}
+
+fn reserve(names: &mut HashSet<String>, name: &str) -> io::Result<()> {
+    component(name)?;
+    if !names.insert(name.to_lowercase()) {
+        return Err(invalid(&format!("Name conflict: {name}")));
+    }
+    Ok(())
+}
+fn local_name(path: &Path) -> io::Result<&str> {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| invalid("Invalid local name"))
+}
+fn check_tree(root: &Path, c: &Control) -> io::Result<()> {
+    let mut pending = vec![root.to_owned()];
+    while let Some(path) = pending.pop() {
+        c.check()?;
+        let mut names = HashSet::new();
+        for child in fs::read_dir(path)? {
+            c.check()?;
+            let child = child?.path();
+            reserve(&mut names, local_name(&child)?)?;
+            if metadata(&child)?.is_dir() {
+                pending.push(child)
+            }
+        }
+    }
+    Ok(())
+}
+fn report(c: &Control, index: usize, name: &str) {
+    let mut progress = c.progress.lock().unwrap();
+    progress.item = index + 1;
+    progress.name = name.to_owned();
 }
 
 #[cfg(test)]
@@ -438,20 +536,52 @@ mod tests {
             let tmp = tempfile::tempdir().unwrap();
             let path = tmp.path().join(format!("{key} hello.txt"));
             std::fs::write(&path, "hello").unwrap();
-            server.upload("docs", &path, &c).unwrap();
-            assert!(server.upload("docs", &path, &c).is_err());
-            let file = server
-                .list("docs", &c)
-                .unwrap()
+            let tree = tmp.path().join(format!("{key} folder"));
+            let empty = tmp.path().join(format!("{key} empty"));
+            fs::create_dir_all(tree.join("nested/empty")).unwrap();
+            fs::create_dir(&empty).unwrap();
+            fs::write(tree.join("nested/data"), b"payload").unwrap();
+            fs::write(tree.join(".hidden"), b"hidden").unwrap();
+            let files = vec![tree.clone(), empty.clone(), path.clone()];
+            let uploaded = server.upload("docs", &files, &c).unwrap();
+            assert_eq!(uploaded.len(), 3);
+            assert_eq!(c.snapshot().item, 3);
+            let extra = tmp.path().join("other");
+            fs::write(&extra, "new").unwrap();
+            assert!(server.upload("docs", &[extra, tree], &c).is_err());
+            let items = server.list("docs", &c).unwrap();
+            assert!(!items.iter().any(|e| e.name == "other"));
+            let selected: Vec<_> = items
                 .into_iter()
-                .find(|e| e.name == path.file_name().unwrap().to_str().unwrap())
-                .unwrap();
-            assert!(server.download("docs", &file, tmp.path(), &c).is_err());
-            std::fs::remove_file(&path).unwrap();
-            server.download("docs", &file, tmp.path(), &c).unwrap();
-            assert_eq!(std::fs::read(path).unwrap(), b"hello");
+                .filter(|e| e.name.starts_with(key))
+                .collect();
+            assert_eq!(selected.len(), 3);
+            let dest = tempfile::tempdir().unwrap();
+            let conflict = dest.path().join(path.file_name().unwrap());
+            fs::write(&conflict, "existing").unwrap();
+            assert!(server.download("docs", &selected, dest.path(), &c).is_err());
+            assert_eq!(fs::read(&conflict).unwrap(), b"existing");
+            assert_eq!(fs::read_dir(dest.path()).unwrap().count(), 1);
+            fs::remove_file(conflict).unwrap();
+            // Simulate a stale listing after other roots have already been copied.
+            let mut changed = selected.clone();
+            changed.iter_mut().find(|entry| !entry.is_dir).unwrap().size += 1;
+            assert!(server.download("docs", &changed, dest.path(), &c).is_err());
+            assert_eq!(fs::read_dir(dest.path()).unwrap().count(), 0);
+            server.download("docs", &selected, dest.path(), &c).unwrap();
+            let out = dest.path().join(format!("{key} folder"));
+            assert!(out.join("nested/empty").is_dir());
+            assert!(dest.path().join(format!("{key} empty")).is_dir());
+            assert_eq!(fs::read(out.join("nested/data")).unwrap(), b"payload");
+            assert_eq!(fs::read(out.join(".hidden")).unwrap(), b"hidden");
+            assert_eq!(
+                fs::read(dest.path().join(path.file_name().unwrap())).unwrap(),
+                b"hello"
+            );
             c.cancel();
             assert!(server.list("", &c).is_err());
+            assert!(server.upload("docs", &files, &c).is_err());
+            assert!(server.download("docs", &selected, dest.path(), &c).is_err());
         }
     }
 }

@@ -93,7 +93,33 @@ fn subdirs(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+#[derive(Default)]
+struct Selection {
+    marked: std::collections::BTreeSet<usize>,
+    anchor: Option<usize>,
+}
+impl Selection {
+    fn select(&mut self, i: usize, toggle: bool, extend: bool) {
+        if !toggle {
+            self.marked.clear()
+        }
+        if extend {
+            let a = *self.anchor.get_or_insert(i);
+            self.marked.extend(a.min(i)..=a.max(i));
+        } else {
+            self.anchor = Some(i);
+            if !self.marked.insert(i) {
+                self.marked.remove(&i);
+            }
+        }
+    }
+    fn all(&mut self, n: usize) {
+        self.marked = (0..n).collect();
+        self.anchor = self.marked.first().copied();
+    }
+}
 struct Session {
+    selection: Selection,
     remote: Arc<Remote>,
     path: String,
     items: Vec<Item>,
@@ -104,7 +130,8 @@ pub(super) struct Panel {
     focus: usize,
     paths: Vec<PathBuf>,
     local: PathBuf,
-    upload: Option<PathBuf>,
+    upload: Vec<PathBuf>,
+    total: usize,
     session: Option<Session>,
     busy: Option<Arc<Control>>,
     message: String,
@@ -155,14 +182,14 @@ enum Request {
     Connect,
     Open(PathBuf),
     List(String),
-    Download(Item),
+    Download,
     Upload,
 }
 enum Outcome {
     Path(PathBuf),
     Listed(Session),
     Downloaded,
-    Uploaded(Item),
+    Uploaded(Vec<Item>),
 }
 impl Workspace {
     pub(in crate::panes) fn open_network(&mut self, cx: &mut Context<Self>) {
@@ -170,12 +197,7 @@ impl Workspace {
             return;
         }
         let tab = self.panes[self.active].read(cx).current();
-        let upload = if tab.marked.len() == 1 {
-            let entry = tab.selected_entries()[0];
-            (!entry.folder).then(|| entry.path.clone())
-        } else {
-            None
-        };
+        let upload = tab.selected_paths();
         let local = tab.history.current().to_owned();
         self.ops.network = Some(Panel {
             protocol: None,
@@ -184,6 +206,7 @@ impl Workspace {
             paths: vec![],
             local,
             upload,
+            total: 0,
             session: None,
             busy: None,
             message: String::new(),
@@ -225,12 +248,41 @@ impl Workspace {
                 }
             }
         } else if p.busy.is_none()
-            && k.key == "f5"
-            && let Some(session) = &p.session
+            && let Some(session) = &mut p.session
         {
-            let path = session.path.clone();
-            self.request(Request::List(path), cx)
+            match k.key.as_str() {
+                "a" if k.modifiers.control || k.modifiers.platform => {
+                    session.selection.all(session.items.len())
+                }
+                "f5" => {
+                    let path = session.path.clone();
+                    self.request(Request::List(path), cx)
+                }
+                "enter" if !e.is_held && !session.selection.marked.is_empty() => {
+                    let selected = &session.selection.marked;
+                    let item = &session.items[*selected.first().unwrap()];
+                    if selected.len() == 1 && item.is_dir {
+                        if let Ok(path) = net::join(&session.path, &item.name) {
+                            self.request(Request::List(path), cx)
+                        }
+                    } else {
+                        self.request(Request::Download, cx)
+                    }
+                }
+                _ => (),
+            }
         }
+        cx.notify()
+    }
+    fn mark_remote(&mut self, i: usize, toggle: bool, extend: bool, cx: &mut Context<Self>) {
+        let p = self.ops.network.as_mut().unwrap();
+        if p.busy.is_some() {
+            return;
+        }
+        let session = p.session.as_mut().unwrap();
+        session.selection.select(i, toggle, extend);
+        p.message = format!("{} items", session.items.len());
+        p.error = false;
         cx.notify()
     }
     fn request(&mut self, req: Request, cx: &mut Context<Self>) {
@@ -240,11 +292,34 @@ impl Workspace {
         if p.busy.is_some() {
             return;
         }
+        let mut downloads = Vec::new();
+        p.total = match req {
+            Request::Download => {
+                let session = p.session.as_ref().unwrap();
+                downloads = session
+                    .selection
+                    .marked
+                    .iter()
+                    .map(|&i| session.items[i].clone())
+                    .collect();
+                if downloads.is_empty() {
+                    return;
+                }
+                downloads.len()
+            }
+            Request::Upload => p.upload.len(),
+            _ => 0,
+        };
         let c = Arc::new(Control::default());
+        if p.total > 0 {
+            Self::poll_progress(&c, cx);
+        }
+        let is_download = matches!(req, Request::Download);
+        let is_upload = matches!(req, Request::Upload);
         p.busy = Some(c.clone());
         p.error = false;
         p.message = match req {
-            Request::Download(_) => "Downloading…",
+            Request::Download => "Downloading…",
             Request::Upload => "Uploading…",
             _ => "Connecting…",
         }
@@ -270,6 +345,7 @@ impl Workspace {
                     let path = net::directory(&path)?;
                     let items = remote.list(&path, &c)?;
                     Ok(Outcome::Listed(Session {
+                        selection: Selection::default(),
                         remote,
                         path,
                         items,
@@ -301,23 +377,17 @@ impl Workspace {
                         listed(Arc::new(remote), path)
                     }
                     Request::List(path) => listed(session.unwrap().0, path),
-                    Request::Download(item) => {
+                    Request::Download => {
                         if readonly {
                             return Err(io::Error::other("Choose a writable local folder first"));
                         }
                         let (remote, path) = session.unwrap();
-                        remote.download(&path, &item, &local, &c)?;
+                        remote.download(&path, &downloads, &local, &c)?;
                         Ok(Outcome::Downloaded)
                     }
                     Request::Upload => {
                         let (remote, path) = session.unwrap();
-                        let file = upload.unwrap();
-                        remote.upload(&path, &file, &c)?;
-                        Ok(Outcome::Uploaded(Item {
-                            name: file.file_name().unwrap().to_string_lossy().into_owned(),
-                            size: std::fs::metadata(&file).map_or(-1, |m| m.len() as i64),
-                            is_dir: false,
-                        }))
+                        remote.upload(&path, &upload, &c).map(Outcome::Uploaded)
                     }
                 }
             };
@@ -334,6 +404,8 @@ impl Workspace {
                     Ok(Outcome::Path(path)) if !cancelled => {
                         s.ops.network = None;
                         s.panes[s.active].update(cx, |b, cx| b.new_tab(path, cx));
+                        cx.notify();
+                        return;
                     }
                     Ok(Outcome::Listed(session)) if !cancelled => {
                         p.inputs[3] = field(String::new());
@@ -342,31 +414,59 @@ impl Workspace {
                     }
                     Ok(Outcome::Downloaded) => {
                         s.ops.redo.clear();
-                        p.message = "Downloaded to the active folder".into();
-                        for pane in &s.panes {
-                            pane.update(cx, |b, cx| {
-                                for i in 0..b.tabs.len() {
-                                    if b.tabs[i].history.current() == p.local {
-                                        b.load_at(i, cx)
-                                    }
-                                }
-                            });
+                        p.message = format!("Download complete  ·  {} selected", p.total);
+                        p.session.as_mut().unwrap().selection = Selection::default();
+                    }
+                    Ok(Outcome::Uploaded(items)) => {
+                        p.message = format!("Upload complete  ·  {} selected", items.len());
+                        let session = p.session.as_mut().unwrap();
+                        let selected: std::collections::HashSet<_> = session
+                            .selection
+                            .marked
+                            .iter()
+                            .map(|&i| session.items[i].name.clone())
+                            .collect();
+                        session.items.extend(items);
+                        session
+                            .items
+                            .sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
+                        session.selection.marked = session
+                            .items
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, e)| selected.contains(&e.name).then_some(i))
+                            .collect();
+                        session.selection.anchor = None;
+                    }
+                    _ if cancelled => {
+                        p.message = if is_upload {
+                            "Cancelled. Refresh to check for partial uploads."
+                        } else {
+                            "Cancelled"
                         }
+                        .into()
                     }
-                    Ok(Outcome::Uploaded(item)) => {
-                        p.message = format!("Uploaded {}", item.name);
-                        let items = &mut p.session.as_mut().unwrap().items;
-                        items.push(item);
-                        items.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
-                    }
-                    _ if cancelled => p.message = "Cancelled".into(),
                     Err(e) => {
                         p.error = true;
-                        p.message = e.to_string();
+                        p.message = if is_upload {
+                            format!("{e} Refresh to check the server.")
+                        } else {
+                            e.to_string()
+                        };
                     }
                     _ => (),
                 }
-
+                if is_download {
+                    for pane in &s.panes {
+                        pane.update(cx, |b, cx| {
+                            for i in 0..b.tabs.len() {
+                                if b.tabs[i].history.current() == p.local {
+                                    b.load_at(i, cx)
+                                }
+                            }
+                        });
+                    }
+                }
                 cx.notify();
             });
         })
@@ -469,78 +569,122 @@ impl Workspace {
                 list = list.child(div().p_3().child("Empty folder"))
             }
             for (i, item) in session.items.iter().enumerate() {
-                let entry = item.clone();
-                let dir = session.path.clone();
-                let detail = if entry.is_dir {
-                    "Open folder".into()
+                let selected = session.selection.marked.contains(&i);
+                let mut row = div()
+                    .id(("remote-entry", i))
+                    .debug_selector(move || format!("remote-entry-{i}"))
+                    .h(px(34.))
+                    .px_2()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .rounded_md()
+                    .when(selected, |el| el.bg(rgb(t.active)))
+                    .when(!selected, |el| el.hover(move |el| el.bg(rgb(t.hover))))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .id(("remote-check", i))
+                            .w(px(18.))
+                            .h(px(18.))
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(rgb(if selected { t.accent } else { t.muted }))
+                            .when(selected, |el| {
+                                el.bg(rgb(t.accent))
+                                    .text_color(rgb(t.canvas))
+                                    .text_center()
+                                    .text_xs()
+                                    .child("✓")
+                            })
+                            .on_click(cx.listener(move |s, e: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                s.mark_remote(i, true, e.modifiers().shift, cx)
+                            })),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(item.name.clone()));
+                if item.is_dir {
+                    let dest = net::join(&session.path, &item.name).unwrap();
+                    row = row.child(
+                        div()
+                            .id(("remote-open", i))
+                            .px_2()
+                            .text_xs()
+                            .text_color(rgb(t.accent))
+                            .child("Open folder  ›")
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                cx.stop_propagation();
+                                s.request(Request::List(dest.clone()), cx)
+                            })),
+                    );
                 } else {
-                    format!("{}  ·  Download", view::bytes(entry.size.max(0) as u64))
-                };
-                list = list.child(
-                    div()
-                        .id(("remote-entry", i))
-                        .h(px(34.))
-                        .px_2()
-                        .flex()
-                        .items_center()
-                        .rounded_md()
-                        .hover(move |el| el.bg(rgb(t.hover)))
-                        .cursor_pointer()
-                        .child(div().flex_1().min_w_0().truncate().child(item.name.clone()))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(if entry.is_dir { t.accent } else { t.muted }))
-                                .child(detail),
-                        )
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            if entry.is_dir {
-                                if let Ok(path) = net::join(&dir, &entry.name) {
-                                    s.request(Request::List(path), cx)
-                                }
-                            } else {
-                                s.request(Request::Download(entry.clone()), cx)
-                            }
-                        })),
-                );
+                    row = row.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .child(view::bytes(item.size.max(0) as u64)),
+                    );
+                }
+                let folder = item.is_dir;
+                list = list.child(row.on_click(cx.listener(move |s, e: &ClickEvent, _, cx| {
+                    let m = e.modifiers();
+                    if e.click_count() == 2 && folder && !(m.control || m.platform || m.shift) {
+                        let session = s.ops.network.as_ref().unwrap().session.as_ref().unwrap();
+                        if let Ok(path) = net::join(&session.path, &session.items[i].name) {
+                            s.request(Request::List(path), cx)
+                        }
+                    } else {
+                        s.mark_remote(i, m.control || m.platform, m.shift, cx)
+                    }
+                })));
             }
-            card = card.child(tools).child(list).child(
+            let count = session.selection.marked.len();
+            let all = count > 0 && count == session.items.len();
+            let actions = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    button("network-all", if all { "Clear" } else { "Select all" }, t).when(
+                        !busy,
+                        |el| {
+                            el.on_click(cx.listener(move |s, _, _, cx| {
+                                let session =
+                                    s.ops.network.as_mut().unwrap().session.as_mut().unwrap();
+                                session
+                                    .selection
+                                    .all(if all { 0 } else { session.items.len() });
+                                cx.notify()
+                            }))
+                        },
+                    ),
+                )
+                .child(
+                    button("network-download", "Download", t)
+                        .bg(rgb(t.active))
+                        .text_color(rgb(t.accent))
+                        .when(count == 0 || busy, |el| el.opacity(0.45))
+                        .when(count > 0 && !busy, |el| {
+                            el.on_click(cx.listener(|s, _, _, cx| s.request(Request::Download, cx)))
+                        }),
+                )
+                .child(div().text_xs().flex_1().child(format!("{count} remote")))
+                .child(div().text_xs().child(format!("{} local", p.upload.len())))
+                .child(
+                    button("network-upload", "Upload", t)
+                        .bg(rgb(t.active))
+                        .text_color(rgb(t.accent))
+                        .when(p.upload.is_empty() || busy, |el| el.opacity(0.45))
+                        .when(!p.upload.is_empty() && !busy, |el| {
+                            el.on_click(cx.listener(|s, _, _, cx| s.request(Request::Upload, cx)))
+                        }),
+                );
+            card = card.child(tools).child(list).child(actions).child(
                 div()
                     .text_xs()
                     .truncate()
                     .child(format!("Local folder  ·  {}", p.local.display())),
             );
-            if let Some(path) = &p.upload {
-                card = card.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            button("network-upload", "Upload", t)
-                                .bg(rgb(t.active))
-                                .text_color(rgb(t.accent))
-                                .on_click(
-                                    cx.listener(|s, _, _, cx| s.request(Request::Upload, cx)),
-                                ),
-                        )
-                        .child(
-                            div().flex_1().truncate().child(
-                                path.file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .into_owned(),
-                            ),
-                        ),
-                );
-            } else {
-                card = card.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(t.muted))
-                        .child("Select one local file before opening Network to upload it."),
-                );
-            }
         } else {
             let mut bar = div().flex().gap_1();
             for protocol in [
@@ -678,7 +822,26 @@ impl Workspace {
             div()
                 .text_xs()
                 .text_color(rgb(if p.error { t.error } else { t.muted }))
-                .child(p.note().to_owned()),
+                .truncate()
+                .child(
+                    if let Some(c) = &p.busy
+                        && p.total > 0
+                    {
+                        let progress = c.snapshot();
+                        if c.cancelled() {
+                            "Cancelling…".to_string()
+                        } else if progress.item == 0 {
+                            format!("Checking {} selected items…", p.total)
+                        } else {
+                            format!(
+                                "{}  {}/{}  ·  {}",
+                                p.message, progress.item, p.total, progress.name
+                            )
+                        }
+                    } else {
+                        p.note().to_owned()
+                    },
+                ),
         );
         Some(
             div()
@@ -705,6 +868,91 @@ mod tests {
             .center();
         cx.simulate_click(pos, Modifiers::none());
         cx.run_until_parked();
+    }
+    #[gpui::test]
+    fn mixed_local_and_remote_selection(cx: &mut TestAppContext) {
+        use super::{Item, Remote, Session};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "sample").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(dir.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-a ctrl-k");
+        cx.run_until_parked();
+        ws.update(cx, |s, cx| {
+            let p = s.ops.network.as_mut().unwrap();
+            assert_eq!(p.upload.len(), 2);
+            assert!(p.upload.contains(&file));
+            assert!(p.upload.contains(&dir.path().join("folder")));
+            // UI-only fixture. No network requests are issued.
+            let remote = Remote::connect(
+                std::env::current_exe().unwrap(),
+                Protocol::Sftp,
+                "example.invalid",
+                "22",
+                "user",
+                "",
+                Some(file),
+            )
+            .unwrap();
+            p.protocol = Some(Protocol::Sftp);
+            p.session = Some(Session {
+                selection: Default::default(),
+                remote: std::sync::Arc::new(remote),
+                path: String::new(),
+                items: (0..4)
+                    .map(|i| Item {
+                        name: format!("entry-{i}"),
+                        is_dir: i == 0,
+                        size: 0,
+                    })
+                    .collect(),
+            });
+            cx.notify()
+        });
+        cx.run_until_parked();
+        click(cx, "remote-entry-0");
+        let pos = cx.debug_bounds("remote-entry-2").unwrap().center();
+        cx.simulate_click(
+            pos,
+            Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+        );
+        cx.run_until_parked();
+        let pos = cx.debug_bounds("remote-entry-1").unwrap().center();
+        cx.simulate_click(
+            pos,
+            Modifiers {
+                control: true,
+                ..Default::default()
+            },
+        );
+        cx.run_until_parked();
+        let selected = |cx: &VisualTestContext| {
+            ws.read_with(cx, |s, _| {
+                s.ops
+                    .network
+                    .as_ref()
+                    .unwrap()
+                    .session
+                    .as_ref()
+                    .unwrap()
+                    .selection
+                    .marked
+                    .iter()
+                    .copied()
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(selected(cx), vec![0, 2]);
+        cx.simulate_keystrokes("ctrl-a");
+        cx.run_until_parked();
+        assert_eq!(selected(cx), vec![0, 1, 2, 3]);
+        click(cx, "network-all");
+        assert!(selected(cx).is_empty());
     }
     #[gpui::test]
     fn network_dialog_and_drives(cx: &mut TestAppContext) {
