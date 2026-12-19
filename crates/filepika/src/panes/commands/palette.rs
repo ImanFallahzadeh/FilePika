@@ -117,6 +117,9 @@ impl Workspace {
                 add("Move selection to trash…", "Delete", File(Command::Trash));
                 add("Compress to ZIP or 7z…", "", Archive("Compress…"));
             }
+            if count > 1 {
+                add("Bulk rename…", "F2", File(Command::Rename));
+            }
             if count == 1 {
                 add("Rename…", "F2", File(Command::Rename));
                 let item = tab.selected_entries()[0];

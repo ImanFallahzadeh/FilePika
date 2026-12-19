@@ -179,14 +179,18 @@ Use **Cancel** or Esc during processing. FilePika stages output before publishin
 
 **Drag within FilePika** onto a folder or into the other pane's file list to copy. Hold Shift when dropping to move. Dropping back into the source directory does nothing.
 
-Copy, cut and Trash support multiple items. Rename takes one item at a time. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
+Copy, cut, rename and Trash support multiple items. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
+
+**Bulk rename** — Select multiple local items and press **F2** or choose **Bulk rename** from the context menu. The preview shows the first 100 changes in display order. Use `{name}` for the original stem and a number in braces for the counter. For example, `Trip-{007}` turns two JPEGs into `Trip-007.jpg` and `Trip-008.jpg`. Files keep their last extension and folders keep their full name with `{name}`.
+
+Press **Enter** to apply or **Esc** to cancel. Duplicate names in the same folder are rejected case-insensitively. FilePika checks for occupied destinations before starting, so swaps require an intermediate name. **Ctrl+Z** undoes the completed changes together.
 
 Use the toolbar or these shortcuts. The toolbar shows progress and errors. You can keep browsing while a transfer runs.
 
 | Action | Shortcut | Behavior |
 | --- | --- | --- |
 | New folder | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> | Type a name and press Enter. |
-| Rename | <kbd>F2</kbd> | The file extension is preserved unless you select the full name with Ctrl+A. |
+| Rename | <kbd>F2</kbd> | Edit a single name or preview a pattern for multiple items. |
 | Copy or cut | <kbd>Ctrl</kbd> + <kbd>C</kbd> or <kbd>Ctrl</kbd> + <kbd>X</kbd> | Put the selected files and folders on the system clipboard. |
 | Paste | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Copy or move into the active folder. A successful cut clears the clipboard. |
 | Move to Trash | <kbd>Delete</kbd> | Confirm the selection or press Esc to cancel. |

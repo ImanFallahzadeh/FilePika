@@ -1,5 +1,6 @@
 use super::*;
 mod archives;
+mod bulk;
 mod network;
 mod palette;
 mod properties;
@@ -29,6 +30,7 @@ pub(super) struct Operations {
     menu: Option<Point<Pixels>>,
     palette: Option<palette::Picker>,
     archive: Option<archives::Dialog>,
+    bulk: Option<bulk::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
     running: Option<Active>,
@@ -79,6 +81,34 @@ struct Prompt {
     selection: std::ops::Range<usize>,
 }
 impl Prompt {
+    fn input(&self, t: Palette) -> Div {
+        let p = self;
+        let range = p.selection.clone();
+        div()
+            .flex()
+            .items_center()
+            .h(px(40.))
+            .rounded_md()
+            .px_2()
+            .bg(rgb(t.surface))
+            .border_1()
+            .border_color(rgb(t.accent))
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .child(p.text[..range.start].to_owned()),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .bg(rgb(t.accent))
+                    .text_color(rgb(t.canvas))
+                    .when(range.is_empty(), |el| el.w(px(2.)).h(px(20.)))
+                    .child(p.text[range.clone()].to_owned()),
+            )
+            .child(div().flex_shrink_0().child(p.text[range.end..].to_owned()))
+    }
     fn replace(&mut self, value: &str) {
         let end = self.selection.start + value.len();
         self.text.replace_range(self.selection.clone(), value);
@@ -184,6 +214,10 @@ impl Workspace {
         }
         if self.ops.archive.is_some() {
             self.archive_keys(e, cx);
+            return;
+        }
+        if self.ops.bulk.is_some() {
+            self.bulk_key(k, cx);
             return;
         }
         if let Some(prompt) = &mut self.ops.prompt {
@@ -369,7 +403,7 @@ impl Workspace {
             }
             Command::Rename | Command::Trash => {
                 if cmd == Command::Rename && tab.marked.len() != 1 {
-                    self.ops.status = "Select just one item to rename".into();
+                    self.ops.bulk = Some(bulk::Dialog::new(tab.selected_entries()));
                     return;
                 }
                 let text = if paths.len() > 1 {
@@ -456,7 +490,10 @@ impl Workspace {
         parent: &std::path::Path,
         cx: &mut Context<Self>,
     ) {
-        if self.ops.running.is_some() || self.ops.prompt.is_some() || self.ops.properties.is_some()
+        if self.ops.running.is_some()
+            || self.ops.prompt.is_some()
+            || self.ops.bulk.is_some()
+            || self.ops.properties.is_some()
         {
             return;
         }
@@ -569,12 +606,14 @@ impl Workspace {
         let task = cx.background_spawn(async move {
             let mut completed = 0;
             let mut inverse = vec![];
-            let result = jobs.iter().try_for_each(|step| {
-                if let Some(reverse) = step.run(completed + 1, &control)? {
-                    inverse.push(reverse);
-                }
-                completed += 1;
-                Ok::<_, std::io::Error>(())
+            let result = Step::preflight_renames(&jobs, &control).and_then(|_| {
+                jobs.iter().try_for_each(|step| {
+                    if let Some(reverse) = step.run(completed + 1, &control)? {
+                        inverse.push(reverse);
+                    }
+                    completed += 1;
+                    Ok::<_, std::io::Error>(())
+                })
             });
             inverse.reverse();
             (jobs, completed, inverse, result)
@@ -825,9 +864,12 @@ impl Workspace {
                 ("Copy", "Ctrl+C", Some(Command::Copy)),
                 ("Cut", "Ctrl+X", Some(Command::Cut)),
             ]);
-            if count == 1 {
-                options.push(("Rename", "F2", Some(Command::Rename)));
-            }
+            let rename = if count > 1 {
+                "Bulk rename…"
+            } else {
+                "Rename"
+            };
+            options.push((rename, "F2", Some(Command::Rename)));
             options.push(("Move to Trash", "Del", Some(Command::Trash)));
         }
         options.push((
@@ -1070,7 +1112,6 @@ impl Workspace {
                 && match cmd {
                     Command::New => true,
                     Command::Paste => true,
-                    Command::Rename => count == 1,
                     _ => count > 0,
                 };
             bar = bar.child(
@@ -1122,6 +1163,9 @@ impl Workspace {
         if self.ops.archive.is_some() {
             return self.archive_dialog(t, cx);
         }
+        if self.ops.bulk.is_some() {
+            return self.bulk_dialog(t, cx);
+        }
         if self.ops.properties.is_some() {
             return self.properties_card(t, cx);
         }
@@ -1168,40 +1212,12 @@ impl Workspace {
                 })
                 .child("The selection and its contents will move to system Trash. This clears undo and redo history. Restore items from system Trash.");
         } else {
-            let range = p.selection.clone();
-            card = card
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .h(px(40.))
-                        .rounded_md()
-                        .px_2()
-                        .bg(rgb(t.surface))
-                        .border_1()
-                        .border_color(rgb(t.accent))
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .child(p.text[..range.start].to_owned()),
-                        )
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .bg(rgb(t.accent))
-                                .text_color(rgb(t.canvas))
-                                .when(range.is_empty(), |el| el.w(px(2.)).h(px(20.)))
-                                .child(p.text[range.clone()].to_owned()),
-                        )
-                        .child(div().flex_shrink_0().child(p.text[range.end..].to_owned())),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(t.muted))
-                        .child("Type a name or paste text. Enter to confirm, Esc to cancel."),
-                );
+            card = card.child(p.input(t)).child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .child("Type a name or paste text. Enter to confirm, Esc to cancel."),
+            );
         }
         card = card.child(
             div()
