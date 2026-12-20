@@ -39,6 +39,15 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
+pub fn rename_target(source: &Path, name: &str) -> io::Result<PathBuf> {
+    child(
+        source
+            .parent()
+            .ok_or_else(|| invalid("Cannot rename a root."))?,
+        name,
+    )
+}
+
 fn child(parent: &Path, name: &str) -> io::Result<PathBuf> {
     if name.trim().is_empty()
         || matches!(name, "." | "..")
@@ -284,6 +293,30 @@ impl From<Operation> for Step {
     }
 }
 impl Step {
+    // Reject occupied destinations before changing any item. The exclusive
+    // move still protects against targets appearing after this check.
+    pub fn preflight_renames(steps: &[Self], control: &Control) -> io::Result<()> {
+        if steps.len() < 2 {
+            return Ok(());
+        }
+        for step in steps {
+            let Operation::Rename { source, name } = step.operation() else {
+                continue;
+            };
+            control.check()?;
+            fs::symlink_metadata(source)?;
+            let target = rename_target(source, name)?;
+            if target != *source {
+                match fs::symlink_metadata(target) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(e),
+                    Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn operation(&self) -> &Operation {
         &self.op
     }
@@ -356,12 +389,7 @@ impl Step {
                 Ok(self.replay.clone().map(Self::from))
             }
             Operation::Rename { source, name } => {
-                let target = child(
-                    source
-                        .parent()
-                        .ok_or_else(|| invalid("Cannot rename a root."))?,
-                    name,
-                )?;
+                let target = rename_target(source, name)?;
                 if target == *source {
                     return Ok(None);
                 }
