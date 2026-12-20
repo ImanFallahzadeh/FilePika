@@ -225,6 +225,14 @@ Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders sid
 
 The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.
 
+### Compare and sync folders
+
+Open two separate local folders in dual pane and press <kbd>F7</kbd> or click **Compare**. FilePika compares relative paths and file contents in the background. The scan covers both folder trees, including hidden items, regardless of search filters. A folder missing from one side appears as a single row for its entire tree.
+
+Choose **Left → Right** or **Right → Left** to copy all missing items in that direction. Existing files stay in place. Different contents or a file and folder sharing a path appear as conflicts for manual review. Run Compare again to check the result or copy missing items in the opposite direction.
+
+**Rescan** refreshes the preview. **Esc** cancels a scan or transfer. If a source changes after preview, the copy stops and completed copies remain undoable as one batch. Scans read file contents and can take time on large folders. Nested roots, archives, links and special files are unsupported.
+
 ## Tabs
 
 Use **+** to open the current folder in a fresh tab. Click the tab title to switch, or **×** to close a tab. When the strip fills up, use the arrows to reach other tabs. The last tab stays open.

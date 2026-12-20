@@ -1,6 +1,7 @@
 use super::*;
 mod archives;
 mod bulk;
+mod compare;
 mod network;
 mod palette;
 mod properties;
@@ -31,6 +32,7 @@ pub(super) struct Operations {
     palette: Option<palette::Picker>,
     archive: Option<archives::Dialog>,
     bulk: Option<bulk::Dialog>,
+    comparison: Option<compare::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
     running: Option<Active>,
@@ -189,6 +191,13 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.ops.comparison.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" {
+                self.close_comparison(cx);
+            }
+            return;
+        }
         if self.ops.network.is_some() {
             self.network_key(e, cx);
             return;
@@ -281,6 +290,13 @@ impl Workspace {
             return;
         }
         let primary = k.modifiers.control || k.modifiers.platform;
+        if !primary && k.key == "f7" && self.split {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.compare_folders(cx);
+            }
+            return;
+        }
         if k.key == "escape"
             && let Some(active) = &self.ops.running
         {
@@ -493,6 +509,7 @@ impl Workspace {
         if self.ops.running.is_some()
             || self.ops.prompt.is_some()
             || self.ops.bulk.is_some()
+            || self.ops.comparison.is_some()
             || self.ops.properties.is_some()
         {
             return;
@@ -1088,6 +1105,12 @@ impl Workspace {
                 .text_color(rgb(t.accent))
                 .on_click(cx.listener(|s, _, _, cx| s.open_palette(cx))),
         );
+        if self.split {
+            bar = bar.child(
+                button("compare", "Compare", t)
+                    .on_click(cx.listener(|s, _, _, cx| s.compare_folders(cx))),
+            );
+        }
         for (label, redo, enabled) in [
             ("Undo", false, !self.ops.undo.is_empty()),
             ("Redo", true, !self.ops.redo.is_empty()),
@@ -1154,6 +1177,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.comparison.is_some() {
+            return self.comparison_card(t, cx);
+        }
         if self.ops.network.is_some() {
             return self.network_card(t, cx);
         }

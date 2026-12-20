@@ -6,6 +6,7 @@ enum PaletteAction {
     Network,
     Settings,
     Split,
+    Compare,
     Switch,
     Theme,
     Grid,
@@ -89,6 +90,7 @@ impl Workspace {
         }
         add("Toggle dual pane", "F6", Split);
         if self.split {
+            add("Compare and sync folders", "F7", Compare);
             add("Switch pane", "Tab", Switch);
         }
         add("Go to parent folder", "Alt+Up", Parent);
@@ -143,6 +145,7 @@ impl Workspace {
         match action {
             Terminal(selected) => self.open_terminal(selected, cx),
             Network => self.open_network(cx),
+            Compare => self.compare_folders(cx),
             Settings => self.open_preferences(cx),
             File(cmd) => self.command(cmd, cx),
             Properties => self.show_properties(cx),

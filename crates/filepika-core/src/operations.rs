@@ -1,5 +1,6 @@
 pub mod archive;
 pub mod network;
+pub mod sync;
 use renamore::rename_exclusive;
 use std::{
     fs, io,
@@ -338,7 +339,7 @@ impl Step {
         if let Some(expected) = &self.guard
             && identity(path)? != *expected
         {
-            return Err(invalid("Item was replaced. History stopped."));
+            return Err(invalid("Item was replaced. Operation stopped."));
         }
         Ok(())
     }
@@ -405,11 +406,12 @@ impl Step {
                     .file_name()
                     .ok_or_else(|| invalid("Choose a file or folder."))?;
                 let mut target = parent.join(name);
+                self.verify(parent)?;
                 check_destination(source, parent)?;
                 if let Some(dir) = source.parent()
                     && same_file::is_same_file(dir, parent)?
                 {
-                    if *mode == Transfer::Cut {
+                    if *mode == Transfer::Cut || self.guard.is_some() {
                         return Err(invalid("Already in this folder."));
                     }
                     let mut duplicate = std::ffi::OsString::from("Copy of ");
@@ -428,7 +430,7 @@ impl Step {
                 let payload = stage.path().join("content");
                 let digest = walk(source, Some(&payload), c)?;
                 if self.fingerprint.is_some_and(|expected| expected != digest) {
-                    return Err(invalid("Source changed. Redo stopped."));
+                    return Err(invalid("Source changed. Copy stopped."));
                 }
                 let guard = identity(&payload)?;
                 c.check()?;
