@@ -1,3 +1,4 @@
+pub mod analysis;
 pub mod archive;
 pub mod network;
 pub mod sync;

@@ -1,4 +1,6 @@
 use super::*;
+mod analysis;
+use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
 mod compare;
@@ -33,6 +35,7 @@ pub(super) struct Operations {
     archive: Option<archives::Dialog>,
     bulk: Option<bulk::Dialog>,
     comparison: Option<compare::Dialog>,
+    analysis: Option<analysis::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
     running: Option<Active>,
@@ -191,6 +194,15 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.ops.analysis.is_some() {
+            cx.stop_propagation();
+            match k.key.as_str() {
+                "escape" => self.close_analysis(cx),
+                "backspace" => self.analysis_up(cx),
+                _ => (),
+            }
+            return;
+        }
         if self.ops.comparison.is_some() {
             cx.stop_propagation();
             if k.key == "escape" {
@@ -290,6 +302,20 @@ impl Workspace {
             return;
         }
         let primary = k.modifiers.control || k.modifiers.platform;
+        if !primary && matches!(k.key.as_str(), "f8" | "f9") {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.analyze(
+                    if k.key == "f8" {
+                        Mode::Duplicates
+                    } else {
+                        Mode::Usage
+                    },
+                    cx,
+                );
+            }
+            return;
+        }
         if !primary && k.key == "f7" && self.split {
             cx.stop_propagation();
             if !e.is_held {
@@ -510,6 +536,7 @@ impl Workspace {
             || self.ops.prompt.is_some()
             || self.ops.bulk.is_some()
             || self.ops.comparison.is_some()
+            || self.ops.analysis.is_some()
             || self.ops.properties.is_some()
         {
             return;
@@ -1177,6 +1204,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.analysis.is_some() {
+            return self.analysis_card(t, cx);
+        }
         if self.ops.comparison.is_some() {
             return self.comparison_card(t, cx);
         }

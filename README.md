@@ -26,6 +26,8 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
+| **Find duplicates** | Press F8 to group files with matching contents, even under different names. |
+| **Explore disk usage** | Press F9 for an interactive treemap and a list ranked by size. |
 | **Personalize FilePika** | Open Settings with Ctrl+, to choose a theme, accent color, list spacing and new tab defaults. |
 
 > [!NOTE]
@@ -141,6 +143,15 @@ Results appear in batches and show relative locations. The scan respects the hid
 **Sort** by clicking Name, Type, Modified or Size in list or grid view. Click again to reverse the order. Folders stay first. Each tab keeps its own sort order. Size sorting uses file sizes and leaves folders ordered by name.
 
 **Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
+
+## Duplicate File Finder and Disk Usage Analyzer
+
+Open a local folder, then press **F8** for duplicates or **F9** for disk usage. Both tools are also in **Commands**. They scan the active folder and its descendants in the background, including hidden files regardless of the current filter. Links, reparse points, special files and inaccessible entries are skipped. Archive views are excluded.
+
+- **Duplicate File Finder** groups nonempty files by size, then compares SHA-256 hashes for matching sizes. Groups appear largest first. Click a path to reveal it in the system file manager. The scan leaves all files in place.
+- **Disk Usage Analyzer** shows the relative sizes of the 12 largest entries and groups the remainder under **Other**. The list includes every scanned entry at the current level. Click a folder in either view to explore it, press **Backspace** to go up, or click a file to reveal it.
+
+Sizes are logical bytes per path. Hard links can appear in the same group and share storage, so totals can differ from actual space on disk. **Rescan** starts again at the original folder. **Esc** cancels the scan or closes the results.
 
 ## Grid and preview
 

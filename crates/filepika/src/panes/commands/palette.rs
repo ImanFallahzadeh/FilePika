@@ -7,6 +7,7 @@ enum PaletteAction {
     Settings,
     Split,
     Compare,
+    Analyze(Mode),
     Switch,
     Theme,
     Grid,
@@ -73,6 +74,8 @@ impl Workspace {
             })
         };
         if writable {
+            add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
+            add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
             add("Open terminal here", "Ctrl+`", Terminal(false));
             if count == 1 && self.terminal_folder(true, cx).is_some() {
                 add("Open selected folder in terminal", "", Terminal(true));
@@ -146,6 +149,7 @@ impl Workspace {
             Terminal(selected) => self.open_terminal(selected, cx),
             Network => self.open_network(cx),
             Compare => self.compare_folders(cx),
+            Analyze(mode) => self.analyze(mode, cx),
             Settings => self.open_preferences(cx),
             File(cmd) => self.command(cmd, cx),
             Properties => self.show_properties(cx),
