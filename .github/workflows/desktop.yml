@@ -8,7 +8,27 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Calculate deterministic release version
+        id: version
+        run: |
+          # Last main commit before automatic publishing. Count mainline commits
+          # so reruns keep the same version even if builds finish out of order.
+          base=12468ba7a876fb8737a285c411c7c6b98c4279dd
+          git merge-base --is-ancestor "$base" "$GITHUB_SHA"
+          patch=$(git rev-list --count --first-parent "$base..$GITHUB_SHA")
+          echo "number=0.2.$patch" >> "$GITHUB_OUTPUT"
+
   package:
+    needs: version
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -25,6 +45,7 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: debuginfo
       PLATFORM: ${{ matrix.name }}
       TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.version.outputs.number }}
     defaults:
       run:
         shell: bash
@@ -42,6 +63,16 @@ jobs:
           version=$(tr -d '[:space:]' < rust-toolchain)
           rustup toolchain install "$version" --profile minimal --target "$TARGET"
           rustup override set "$version"
+      - name: Stamp application and package versions
+        run: |
+          for file in crates/filepika/Cargo.toml crates/filepika-core/Cargo.toml Cargo.lock; do
+            awk -v version="$VERSION" '
+              stamp && /^version = / { $0 = "version = \"" version "\""; changed++ }
+              { stamp = /^name = "filepika(-core)?"[[:space:]]*$/; print }
+              END { if (!changed) exit 1 }
+            ' "$file" > "$file.versioned"
+            mv "$file.versioned" "$file"
+          done
       - name: Compile
         run: cargo build --locked --release --target "$TARGET" -p filepika
       - name: Package
@@ -71,3 +102,45 @@ jobs:
           path: out/*
           if-no-files-found: error
           compression-level: 0
+
+  publish:
+    name: Publish downloads
+    needs: [version, package]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: FilePika-*
+          merge-multiple: true
+          path: dist
+      - name: Verify downloads and publish GitHub Release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.version.outputs.number }}
+        shell: bash
+        run: |
+          files=(FilePika-Windows-x64.exe FilePika-Linux-x64.tar.gz
+                 FilePika-macOS-Apple-Silicon.zip FilePika-macOS-Intel.zip)
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          if gh release view "$TAG" --json isDraft --jq '.isDraft' > draft; then
+            if grep -qx false draft; then
+              echo "Release $TAG is already published."
+              exit 0
+            fi
+            echo "::error::An unfinished draft exists for $TAG. Review it before retrying."
+            exit 1
+          fi
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          promote=true
+          if [[ $(printf '%s\n' "$TAG" "$latest" | sort -V | tail -1) != "$TAG" ]]; then
+            promote=false
+          fi
+          gh release create "$TAG" "${files[@]}" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "FilePika $TAG" --latest="$promote" \
+            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Verify downloads with SHA256SUMS.txt."
