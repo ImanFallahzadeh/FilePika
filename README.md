@@ -91,6 +91,17 @@ Click **Commands** in the top bar or press **Ctrl+Shift+P** (**Cmd+Shift+P** on 
 
 The selection determines which actions appear. Select a ZIP to see extraction commands, or select a folder for **Open selected folder in terminal**.
 
+### Integrated terminal
+
+Press **Ctrl+J** (**Cmd+J** on macOS) or choose **Integrated terminal** in Commands. Each window has one shell session, started in the active folder. Windows uses PowerShell without profiles. Linux and macOS use your configured shell or `/bin/sh`.
+
+- **Hide** or **Ctrl+J** keeps the shell running. Reopen it to resume in the shell's own working directory, even after switching tabs. **End session** stops the shell. Open the terminal again to start in a different folder.
+- **Ctrl+C** interrupts a command. **Ctrl+Shift+C** copies the visible screen. **Ctrl+V** pastes a single line of plain text up to 16 KiB. Press Enter to run it.
+- Scroll with the mouse wheel or **Shift+Page Up/Down**. The fixed 80 × 18 terminal keeps up to 2,000 lines of scrollback. Use the external terminal for applications requiring a larger screen.
+- Shell commands run with your user permissions and bypass FilePika's undo history. Press **F5** in the file browser to refresh after changing files.
+
+### External terminal
+
 Press **Ctrl + backtick** to open an external terminal in the active pane's folder. Right-click a folder and choose **Open in Terminal** to start there instead. Terminal actions are unavailable in temporary archive views.
 
 | Platform | Terminal |

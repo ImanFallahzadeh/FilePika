@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy)]
 enum PaletteAction {
     Terminal(bool),
+    Console,
     Network,
     Settings,
     Split,
@@ -74,6 +75,7 @@ impl Workspace {
             })
         };
         if writable {
+            add("Integrated terminal", "Ctrl+J", Console);
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
             add("Open terminal here", "Ctrl+`", Terminal(false));
@@ -147,6 +149,7 @@ impl Workspace {
         self.ops.palette = None;
         match action {
             Terminal(selected) => self.open_terminal(selected, cx),
+            Console => self.show_console(cx),
             Network => self.open_network(cx),
             Compare => self.compare_folders(cx),
             Analyze(mode) => self.analyze(mode, cx),

@@ -4,6 +4,7 @@ use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
 mod compare;
+mod console;
 mod network;
 mod palette;
 mod properties;
@@ -35,6 +36,7 @@ pub(super) struct Operations {
     archive: Option<archives::Dialog>,
     bulk: Option<bulk::Dialog>,
     comparison: Option<compare::Dialog>,
+    console: Option<console::Session>,
     analysis: Option<analysis::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
@@ -194,6 +196,11 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.console_visible() {
+            cx.stop_propagation();
+            self.console_key(e, cx);
+            return;
+        }
         if self.ops.analysis.is_some() {
             cx.stop_propagation();
             match k.key.as_str() {
@@ -269,6 +276,13 @@ impl Workspace {
                 return;
             }
             let picker = k.modifiers.shift && k.key == "p";
+            if k.key == "j" && !k.modifiers.shift {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.show_console(cx);
+                }
+                return;
+            }
             let terminal =
                 !k.modifiers.shift && matches!(k.key.as_str(), "`" | "backquote" | "grave");
             if picker || terminal {
@@ -537,6 +551,7 @@ impl Workspace {
             || self.ops.bulk.is_some()
             || self.ops.comparison.is_some()
             || self.ops.analysis.is_some()
+            || self.console_visible()
             || self.ops.properties.is_some()
         {
             return;
@@ -1204,6 +1219,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.console_visible() {
+            return self.console_card(t, cx);
+        }
         if self.ops.analysis.is_some() {
             return self.analysis_card(t, cx);
         }
