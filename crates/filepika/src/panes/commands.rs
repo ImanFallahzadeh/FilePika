@@ -8,6 +8,7 @@ mod console;
 mod network;
 mod palette;
 mod properties;
+mod queue;
 mod terminal;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
@@ -41,6 +42,7 @@ pub(super) struct Operations {
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
     running: Option<Active>,
+    queue: queue::Queue,
     undo: Vec<Batch>,
     redo: Vec<Batch>,
     status: String,
@@ -196,6 +198,14 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.ops.queue.open {
+            cx.stop_propagation();
+            if matches!(k.key.as_str(), "escape" | "f10") && !e.is_held {
+                self.ops.queue.open = false;
+                cx.notify();
+            }
+            return;
+        }
         if self.console_visible() {
             cx.stop_propagation();
             self.console_key(e, cx);
@@ -316,6 +326,13 @@ impl Workspace {
             return;
         }
         let primary = k.modifiers.control || k.modifiers.platform;
+        if !primary && k.key == "f10" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_queue(cx);
+            }
+            return;
+        }
         if !primary && matches!(k.key.as_str(), "f8" | "f9") {
             cx.stop_propagation();
             if !e.is_held {
@@ -393,7 +410,11 @@ impl Workspace {
     }
 
     fn command(&mut self, cmd: Command, cx: &mut Context<Self>) {
-        if self.ops.running.is_some() || self.ops.prompt.is_some() {
+        if self.ops.prompt.is_some()
+            || (self.ops.running.is_some()
+                && (!self.ops.queue.active()
+                    || !matches!(cmd, Command::Copy | Command::Cut | Command::Paste)))
+        {
             return;
         }
         self.ops.failed = false;
@@ -530,15 +551,14 @@ impl Workspace {
         } else {
             mode
         };
-        let jobs = paths
-            .into_iter()
-            .map(|source| Operation::Paste {
-                source,
-                parent: parent.clone(),
-                mode,
-            })
-            .collect();
-        self.start(jobs, clipboard && mode == Transfer::Cut, cx)
+        if paths.is_empty()
+            || self.ops.prompt.is_some()
+            || self.ops.queue.open
+            || (self.ops.running.is_some() && !self.ops.queue.active())
+        {
+            return;
+        }
+        self.enqueue(paths, parent, mode, clipboard, cx);
     }
     pub(super) fn import_files(
         &mut self,
@@ -546,7 +566,7 @@ impl Workspace {
         parent: &std::path::Path,
         cx: &mut Context<Self>,
     ) {
-        if self.ops.running.is_some()
+        if (self.ops.running.is_some() && !self.ops.queue.active())
             || self.ops.prompt.is_some()
             || self.ops.bulk.is_some()
             || self.ops.comparison.is_some()
@@ -682,7 +702,8 @@ impl Workspace {
             let _ = this.update(cx, |s, cx| {
                 s.ops.running = None;
                 let old_clipboard = s.ops.clipboard.clone();
-                if consume_cut {
+                // A later queued paste may already own the clipboard.
+                if consume_cut && queue::matches_cut(&s.ops.clipboard, &jobs) {
                     if completed == total {
                         s.ops.clipboard = None
                     } else if let Some((paths, _)) = &mut s.ops.clipboard {
@@ -730,6 +751,7 @@ impl Workspace {
                         _ => (),
                     }
                 }
+                let success = result.is_ok();
                 match result {
                     Ok(()) => match direction {
                         Direction::Undo => s.ops.status = format!("Undone · {completed}"),
@@ -762,6 +784,7 @@ impl Workspace {
                         .status
                         .push_str(&format!(" · Clipboard not updated: {e}"));
                 }
+                s.finish_transfer(success, cx);
                 cx.notify()
             });
         })
@@ -1108,7 +1131,7 @@ impl Workspace {
                                 .text_xs()
                                 .child(format!(
                                     "{}  {}/{}",
-                                    self.ops.status,
+                                    self.ops.queue.label().unwrap_or(&self.ops.status),
                                     p.item.max(1),
                                     active.total
                                 ))
@@ -1130,6 +1153,16 @@ impl Workspace {
                                 ),
                         ),
                 )
+                .when(self.ops.queue.active(), |bar| {
+                    let mut bar = bar;
+                    for cmd in [Command::Copy, Command::Cut, Command::Paste] {
+                        bar = bar.child(
+                            button(cmd.label(), cmd.label(), t)
+                                .on_click(cx.listener(move |s, _, _, cx| s.command(cmd, cx))),
+                        );
+                    }
+                    bar.child(self.queue_button(t, cx))
+                })
                 .child(
                     button("Cancel", if stopping { "Stopping…" } else { "Cancel" }, t).on_click(
                         cx.listener(|s, _, _, cx| {
@@ -1140,6 +1173,9 @@ impl Workspace {
                         }),
                     ),
                 );
+        }
+        if self.ops.queue.waiting() > 0 {
+            bar = bar.child(self.queue_button(t, cx));
         }
         bar = bar.child(
             button("commands", "Commands", t)
@@ -1219,6 +1255,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.queue.open {
+            return Some(self.queue_card(t, cx));
+        }
         if self.console_visible() {
             return self.console_card(t, cx);
         }

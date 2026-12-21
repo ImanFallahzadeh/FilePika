@@ -4,6 +4,7 @@ use super::*;
 enum PaletteAction {
     Terminal(bool),
     Console,
+    Queue,
     Network,
     Settings,
     Split,
@@ -84,6 +85,7 @@ impl Workspace {
             }
         }
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
+        add("Transfer queue", "F10", Queue);
         add("Open settings", "Ctrl+,", Settings);
         add("Open folder…", "Ctrl+O", Choose);
         add("New tab", "Ctrl+T", NewTab);
@@ -150,6 +152,7 @@ impl Workspace {
         match action {
             Terminal(selected) => self.open_terminal(selected, cx),
             Console => self.show_console(cx),
+            Queue => self.open_queue(cx),
             Network => self.open_network(cx),
             Compare => self.compare_folders(cx),
             Analyze(mode) => self.analyze(mode, cx),

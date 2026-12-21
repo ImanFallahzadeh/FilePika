@@ -219,6 +219,10 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 
 ### Transfer progress and history
 
+**Transfer queue · F10** — While a local copy or move is running, use Ctrl+C or Ctrl+X followed by Ctrl+V, or drag another selection to a folder. Each batch keeps its source paths and destination and starts in submission order. Open **Queue** to remove a waiting batch, clear all waiting transfers, pause after the current batch, or resume. Closing the panel keeps transfers running.
+
+An error or cancellation pauses the remaining queue. **Resume** starts the next waiting batch. Retry any unfinished items from the stopped batch separately. Each successful batch has its own undo entry. The queue lives in the current window and excludes network, archive and folder sync jobs.
+
 The toolbar shows the current item, batch count and **Cancel** button. Copies also show the current filename and bytes transferred against the size of the current file or folder. Each top-level item gets an equal segment of the progress bar.
 
 | Action | Shortcut | What happens |
