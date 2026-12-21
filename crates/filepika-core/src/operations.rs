@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod archive;
+pub mod conflict;
 pub mod network;
 pub mod sync;
 use renamore::rename_exclusive;
@@ -283,6 +284,8 @@ pub struct Step {
     guard: Option<Identity>,
     fingerprint: Option<[u8; 32]>,
     replay: Option<Operation>,
+    replace: Option<conflict::Snapshot>,
+    alternate: Option<PathBuf>,
 }
 impl From<Operation> for Step {
     fn from(op: Operation) -> Self {
@@ -291,6 +294,8 @@ impl From<Operation> for Step {
             guard: None,
             fingerprint: None,
             replay: None,
+            replace: None,
+            alternate: None,
         }
     }
 }
@@ -403,27 +408,22 @@ impl Step {
                 parent,
                 mode,
             } => {
-                let name = source
-                    .file_name()
-                    .ok_or_else(|| invalid("Choose a file or folder."))?;
-                let mut target = parent.join(name);
-                self.verify(parent)?;
-                check_destination(source, parent)?;
-                if let Some(dir) = source.parent()
-                    && same_file::is_same_file(dir, parent)?
-                {
-                    if *mode == Transfer::Cut || self.guard.is_some() {
-                        return Err(invalid("Already in this folder."));
-                    }
-                    let mut duplicate = std::ffi::OsString::from("Copy of ");
-                    duplicate.push(name);
-                    target = parent.join(duplicate);
-                }
-                if target.try_exists()? {
-                    return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+                let default = self.paste_target(source, parent, *mode)?;
+                let target = self.alternate.clone().unwrap_or(default);
+                if self.replace.is_none() && target.try_exists()? {
+                    return Err(io::ErrorKind::AlreadyExists.into());
                 }
                 if *mode == Transfer::Cut {
-                    return self.move_to(source, target, c);
+                    let guard = identity(source)?;
+                    c.check()?;
+                    self.publish(source, &target, send_to_trash)?;
+                    let guard = identity(&target).unwrap_or(guard);
+                    let mut inverse = Step::from(Operation::Relocate {
+                        source: target,
+                        target: source.clone(),
+                    });
+                    inverse.guard = Some(guard);
+                    return Ok(Some(inverse));
                 }
                 let stage = tempfile::Builder::new()
                     .prefix(".filepika-")
@@ -435,10 +435,12 @@ impl Step {
                 }
                 let guard = identity(&payload)?;
                 c.check()?;
-                rename_exclusive(payload, &target)?;
+                self.publish(&payload, &target, send_to_trash)?;
+                let guard = identity(&target).unwrap_or(guard);
                 let mut inverse = Self::from(Operation::Trash(target));
                 inverse.guard = Some(guard);
                 inverse.fingerprint = Some(digest);
+                inverse.alternate = self.alternate.clone();
                 inverse.replay = Some(self.op.clone());
                 Ok(Some(inverse))
             }
@@ -457,6 +459,7 @@ impl Step {
                 send_to_trash(path)?;
                 Ok(self.replay.clone().map(|op| Self {
                     fingerprint: self.fingerprint,
+                    alternate: self.alternate.clone(),
                     ..Self::from(op)
                 }))
             }

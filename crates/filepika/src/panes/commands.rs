@@ -4,6 +4,7 @@ use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
 mod compare;
+mod conflict;
 mod console;
 mod network;
 mod palette;
@@ -43,6 +44,7 @@ pub(super) struct Operations {
     properties: Option<properties::Properties>,
     running: Option<Active>,
     queue: queue::Queue,
+    conflict: Option<conflict::Dialog>,
     undo: Vec<Batch>,
     redo: Vec<Batch>,
     status: String,
@@ -197,6 +199,10 @@ impl Workspace {
         #[cfg(all(target_os = "linux", not(test)))]
         if k.key == "escape" {
             native::cancel();
+        }
+        if self.ops.conflict.is_some() {
+            self.conflict_keys(e, cx);
+            return;
         }
         if self.ops.queue.open {
             cx.stop_propagation();
@@ -553,6 +559,7 @@ impl Workspace {
         };
         if paths.is_empty()
             || self.ops.prompt.is_some()
+            || self.ops.conflict.is_some()
             || self.ops.queue.open
             || (self.ops.running.is_some() && !self.ops.queue.active())
         {
@@ -682,32 +689,62 @@ impl Workspace {
         .into();
         cx.notify();
         Self::poll_progress(&control, cx);
+        let interactive = self.ops.queue.active() && direction == Direction::Forward;
+        let (prompts, dialogs) = async_channel::bounded(1);
         let task = cx.background_spawn(async move {
-            let mut completed = 0;
+            let mut jobs = jobs;
+            let mut done = vec![];
+            let mut skipped = 0;
             let mut inverse = vec![];
-            let result = Step::preflight_renames(&jobs, &control).and_then(|_| {
-                jobs.iter().try_for_each(|step| {
-                    if let Some(reverse) = step.run(completed + 1, &control)? {
-                        inverse.push(reverse);
-                    }
-                    completed += 1;
-                    Ok::<_, std::io::Error>(())
-                })
-            });
+            let result = conflict::execute(
+                &mut jobs,
+                &control,
+                interactive,
+                prompts,
+                &mut done,
+                &mut inverse,
+                &mut skipped,
+            )
+            .await;
             inverse.reverse();
-            (jobs, completed, inverse, result)
+            (jobs, done, inverse, skipped, result)
         });
         cx.spawn(async move |this, cx| {
-            let (mut jobs, completed, inverse, result) = task.await;
+            while let Ok(dialog) = dialogs.recv().await {
+                if this
+                    .update(cx, |s, cx| {
+                        if s.ops
+                            .running
+                            .as_ref()
+                            .is_some_and(|a| !a.control.cancelled())
+                        {
+                            s.ops.conflict = Some(dialog);
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let (mut jobs, done, inverse, skipped, result) = task.await;
+            let completed = done.len();
             let _ = this.update(cx, |s, cx| {
                 s.ops.running = None;
                 let old_clipboard = s.ops.clipboard.clone();
-                // A later queued paste may already own the clipboard.
-                if consume_cut && queue::matches_cut(&s.ops.clipboard, &jobs) {
-                    if completed == total {
-                        s.ops.clipboard = None
-                    } else if let Some((paths, _)) = &mut s.ops.clipboard {
-                        paths.drain(..completed);
+                // Only completed cuts leave the original clipboard selection.
+                if consume_cut
+                    && queue::matches_cut(&s.ops.clipboard, &jobs)
+                    && let Some((paths, _)) = &mut s.ops.clipboard
+                {
+                    let mut index = 0;
+                    paths.retain(|_| {
+                        let keep = done.binary_search(&index).is_err();
+                        index += 1;
+                        keep
+                    });
+                    if paths.is_empty() {
+                        s.ops.clipboard = None;
                     }
                 }
                 if completed > 0 {
@@ -717,10 +754,7 @@ impl Workspace {
                             s.ops.undo.clear();
                         }
                     }
-                    s.finished(
-                        jobs.drain(..completed).map(|step| step.operation().clone()),
-                        cx,
-                    );
+                    s.finished(done.iter().map(|&i| jobs[i].committed_operation()), cx);
                     if direction == Direction::Redo {
                         for output in &inverse {
                             s.ops
@@ -744,6 +778,9 @@ impl Workspace {
                     }
                 }
                 // Failed or cancelled history items can be retried without repeating committed steps.
+                if direction != Direction::Forward {
+                    jobs.drain(..completed);
+                }
                 if !jobs.is_empty() {
                     match direction {
                         Direction::Undo => s.ops.undo.push(jobs),
@@ -756,6 +793,9 @@ impl Workspace {
                     Ok(()) => match direction {
                         Direction::Undo => s.ops.status = format!("Undone · {completed}"),
                         Direction::Redo => s.ops.status = format!("Redone · {completed}"),
+                        _ if skipped > 0 => {
+                            s.ops.status = format!("{completed} completed · {skipped} skipped")
+                        }
                         _ if total > 1 => s.ops.status = format!("{completed} items completed"),
                         _ => (),
                     },
@@ -1255,6 +1295,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.conflict.is_some() {
+            return self.conflict_card(t, cx);
+        }
         if self.ops.queue.open {
             return Some(self.queue_card(t, cx));
         }
@@ -1516,6 +1559,9 @@ mod tests {
         cx.simulate_click(pos, Modifiers::none());
         cx.simulate_keystrokes("enter ctrl-v");
         cx.run_until_parked();
+        assert!(cx.debug_bounds("conflict-cancel").is_some());
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
         assert!(tmp.path().join("out/a").exists());
         assert!(!tmp.path().join("a").exists());
         assert_eq!(
@@ -1559,7 +1605,13 @@ mod tests {
             fs::read_to_string(dest.path().join("sample.txt")).unwrap(),
             "existing"
         );
-        ws.read_with(cx, |w, _| assert!(w.ops.failed));
+        ws.read_with(cx, |w, _| assert!(w.ops.conflict.is_some()));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!(
+            fs::read(dest.path().join("sample.txt")).unwrap(),
+            b"existing"
+        );
     }
     #[gpui::test]
     fn external_drops_copy_to_folder_and_background(cx: &mut TestAppContext) {
@@ -1692,7 +1744,11 @@ mod tests {
         assert!(tmp.path().join("a.txt").exists());
         cx.simulate_keystrokes("ctrl-v");
         cx.run_until_parked();
-        assert!(ws.read_with(cx, |s, _| s.ops.failed));
+        assert!(ws.read_with(cx, |s, _| s.ops.conflict.is_some()));
+        let skip = cx.debug_bounds("conflict-skip").unwrap().center();
+        cx.simulate_click(skip, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(fs::read(dir.join("a.txt")).unwrap(), b"hello");
         cx.simulate_keystrokes("tab down ctrl-x tab ctrl-v");
         cx.run_until_parked();
         assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "world");

@@ -237,7 +237,20 @@ Both panes share up to 50 undo batches for the current session. Undo removes a n
 
 **Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the same clipboard.
 
-Existing items are never replaced. Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
+### Name conflicts during local transfers
+
+When a copy or move encounters an existing name, FilePika shows the incoming and existing paths and file sizes. Choose an action to continue.
+
+| Action | Result |
+| --- | --- |
+| Keep Both | Use an available numbered name like `report (2).pdf`. |
+| Skip | Leave both items untouched and continue. Skipped cuts stay on the clipboard. |
+| Replace | Send the previous item to Trash. **Replacing a folder replaces its entire tree.** Undo reverses the incoming transfer. Recover the previous version separately from Trash. |
+| Cancel batch or Esc | Stop the batch and pause waiting transfers. Completed items stay in place. |
+
+**Apply to all** remembers the action for the rest of the current batch. Replacing files and replacing folders require separate decisions. Replace is unavailable for overlapping paths and file/folder mismatches. Sync, archives and remote transfers retain their own conflict handling.
+
+Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
 
 ## Dual pane
 

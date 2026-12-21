@@ -387,6 +387,9 @@ mod tests {
         cx.run_until_parked();
         assert!(!out.join("b").exists());
         assert_eq!(fs::read(out.join("a")).unwrap(), b"kept");
+        assert!(cx.debug_bounds("conflict-cancel").is_some());
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
         ws.read_with(cx, |s, _| assert!(s.ops.queue.pause));
         cx.simulate_keystrokes("f10");
         cx.run_until_parked();
