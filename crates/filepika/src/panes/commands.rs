@@ -1265,6 +1265,13 @@ impl Workspace {
                     }),
             );
         }
+        if let Some(label) = self.updates.badge() {
+            bar = bar.child(
+                button("update-badge", label, t)
+                    .text_color(rgb(t.accent))
+                    .on_click(cx.listener(|s, _, _, cx| s.open_updates(cx))),
+            );
+        }
         let mut status = self.ops.status.clone();
         if self.ops.running.is_none()
             && !self.ops.failed

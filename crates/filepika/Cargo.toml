@@ -18,6 +18,10 @@ open = "5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 portable-pty = "0.9"
 vt100 = "0.16"
+ureq = "3"
+semver = "1"
+sha2 = "0.11"
+renamore = "0.3.2"
 
 [dev-dependencies]
 gpui = { version = "0.3", features = ["test-support"] }
@@ -38,3 +42,5 @@ windows = { version = "0.62", features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = "0.13"
 url = "2"
+flate2 = "1"
+tar = "0.4"

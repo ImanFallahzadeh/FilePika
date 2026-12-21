@@ -74,6 +74,8 @@ jobs:
             mv "$file.versioned" "$file"
           done
       - name: Compile
+        env:
+          FILEPIKA_RELEASE: ${{ needs.version.outputs.number }}
         run: cargo build --locked --release --target "$TARGET" -p filepika
       - name: Package
         run: |

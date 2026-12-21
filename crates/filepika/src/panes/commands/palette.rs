@@ -7,6 +7,7 @@ enum PaletteAction {
     Queue,
     Network,
     Settings,
+    Updates,
     Split,
     Compare,
     Analyze(Mode),
@@ -86,6 +87,7 @@ impl Workspace {
         }
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
         add("Transfer queue", "F10", Queue);
+        add("Check for updates", "", Updates);
         add("Open settings", "Ctrl+,", Settings);
         add("Open folder…", "Ctrl+O", Choose);
         add("New tab", "Ctrl+T", NewTab);
@@ -157,6 +159,7 @@ impl Workspace {
             Compare => self.compare_folders(cx),
             Analyze(mode) => self.analyze(mode, cx),
             Settings => self.open_preferences(cx),
+            Updates => self.open_updates(cx),
             File(cmd) => self.command(cmd, cx),
             Properties => self.show_properties(cx),
             History(redo) => self.history(redo, cx),

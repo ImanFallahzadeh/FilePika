@@ -7,6 +7,7 @@ use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
 mod library;
+mod updater;
 use filepika_core::operations::archive;
 #[derive(Default)]
 struct ArchiveViews(Vec<(tempfile::TempDir, PathBuf)>);

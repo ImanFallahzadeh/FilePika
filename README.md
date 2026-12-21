@@ -110,6 +110,14 @@ Press **Ctrl + backtick** to open an external terminal in the active pane's fold
 | macOS | Terminal.app |
 | Linux | `xdg-terminal-exec`, `x-terminal-emulator`, or an installed GNOME Terminal, Konsole, Xfce Terminal, Kitty, Alacritty or xterm in a standard binary directory |
 
+## Updates
+
+Official desktop builds check the public FilePika GitHub release feed at startup. Disable this under **Settings → Updates → Check on startup**. Use **Check now** or **Check for updates** in the command palette at any time. Development builds support manual checks only.
+
+When an update is available, click **Download and install**. The app selects the current OS and CPU architecture, verifies the package size and SHA-256 digest against GitHub's release metadata, and stages the update beside the installed application. It needs write access to that directory. If installation fails, use **GitHub Releases** for a manual download.
+
+Keep FilePika open until installation finishes. Close and reopen it when convenient. The previous executable or macOS app bundle stays beside the new one with a versioned `.bak` suffix. You can remove that backup after confirming the new version works. Linux updates replace the executable only.
+
 ## Settings and personalization
 
 Open **Settings** in the sidebar or press **Ctrl+,** (**Cmd+,** on macOS). Changes save automatically. Press Esc or Enter to close the panel.
