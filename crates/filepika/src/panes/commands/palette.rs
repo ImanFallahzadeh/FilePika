@@ -3,9 +3,14 @@ use super::*;
 #[derive(Clone, Copy)]
 enum PaletteAction {
     Terminal(bool),
+    Console,
+    Queue,
     Network,
     Settings,
+    Updates,
     Split,
+    Compare,
+    Analyze(Mode),
     Switch,
     Theme,
     Grid,
@@ -72,12 +77,17 @@ impl Workspace {
             })
         };
         if writable {
+            add("Integrated terminal", "Ctrl+J", Console);
+            add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
+            add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
             add("Open terminal here", "Ctrl+`", Terminal(false));
             if count == 1 && self.terminal_folder(true, cx).is_some() {
                 add("Open selected folder in terminal", "", Terminal(true));
             }
         }
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
+        add("Transfer queue", "F10", Queue);
+        add("Check for updates", "", Updates);
         add("Open settings", "Ctrl+,", Settings);
         add("Open folder…", "Ctrl+O", Choose);
         add("New tab", "Ctrl+T", NewTab);
@@ -89,6 +99,7 @@ impl Workspace {
         }
         add("Toggle dual pane", "F6", Split);
         if self.split {
+            add("Compare and sync folders", "F7", Compare);
             add("Switch pane", "Tab", Switch);
         }
         add("Go to parent folder", "Alt+Up", Parent);
@@ -142,8 +153,13 @@ impl Workspace {
         self.ops.palette = None;
         match action {
             Terminal(selected) => self.open_terminal(selected, cx),
+            Console => self.show_console(cx),
+            Queue => self.open_queue(cx),
             Network => self.open_network(cx),
+            Compare => self.compare_folders(cx),
+            Analyze(mode) => self.analyze(mode, cx),
             Settings => self.open_preferences(cx),
+            Updates => self.open_updates(cx),
             File(cmd) => self.command(cmd, cx),
             Properties => self.show_properties(cx),
             History(redo) => self.history(redo, cx),

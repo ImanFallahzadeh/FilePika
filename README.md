@@ -26,6 +26,8 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
+| **Find duplicates** | Press F8 to group files with matching contents, even under different names. |
+| **Explore disk usage** | Press F9 for an interactive treemap and a list ranked by size. |
 | **Personalize FilePika** | Open Settings with Ctrl+, to choose a theme, accent color, list spacing and new tab defaults. |
 
 > [!NOTE]
@@ -89,6 +91,17 @@ Click **Commands** in the top bar or press **Ctrl+Shift+P** (**Cmd+Shift+P** on 
 
 The selection determines which actions appear. Select a ZIP to see extraction commands, or select a folder for **Open selected folder in terminal**.
 
+### Integrated terminal
+
+Press **Ctrl+J** (**Cmd+J** on macOS) or choose **Integrated terminal** in Commands. Each window has one shell session, started in the active folder. Windows uses PowerShell without profiles. Linux and macOS use your configured shell or `/bin/sh`.
+
+- **Hide** or **Ctrl+J** keeps the shell running. Reopen it to resume in the shell's own working directory, even after switching tabs. **End session** stops the shell. Open the terminal again to start in a different folder.
+- **Ctrl+C** interrupts a command. **Ctrl+Shift+C** copies the visible screen. **Ctrl+V** pastes a single line of plain text up to 16 KiB. Press Enter to run it.
+- Scroll with the mouse wheel or **Shift+Page Up/Down**. The fixed 80 × 18 terminal keeps up to 2,000 lines of scrollback. Use the external terminal for applications requiring a larger screen.
+- Shell commands run with your user permissions and bypass FilePika's undo history. Press **F5** in the file browser to refresh after changing files.
+
+### External terminal
+
 Press **Ctrl + backtick** to open an external terminal in the active pane's folder. Right-click a folder and choose **Open in Terminal** to start there instead. Terminal actions are unavailable in temporary archive views.
 
 | Platform | Terminal |
@@ -96,6 +109,14 @@ Press **Ctrl + backtick** to open an external terminal in the active pane's fold
 | Windows | Windows PowerShell in a new console without loading a profile |
 | macOS | Terminal.app |
 | Linux | `xdg-terminal-exec`, `x-terminal-emulator`, or an installed GNOME Terminal, Konsole, Xfce Terminal, Kitty, Alacritty or xterm in a standard binary directory |
+
+## Updates
+
+Official desktop builds check the public FilePika GitHub release feed at startup. Disable this under **Settings → Updates → Check on startup**. Use **Check now** or **Check for updates** in the command palette at any time. Development builds support manual checks only.
+
+When an update is available, click **Download and install**. The app selects the current OS and CPU architecture, verifies the package size and SHA-256 digest against GitHub's release metadata, and stages the update beside the installed application. It needs write access to that directory. If installation fails, use **GitHub Releases** for a manual download.
+
+Keep FilePika open until installation finishes. Close and reopen it when convenient. The previous executable or macOS app bundle stays beside the new one with a versioned `.bak` suffix. You can remove that backup after confirming the new version works. Linux updates replace the executable only.
 
 ## Settings and personalization
 
@@ -141,6 +162,15 @@ Results appear in batches and show relative locations. The scan respects the hid
 **Sort** by clicking Name, Type, Modified or Size in list or grid view. Click again to reverse the order. Folders stay first. Each tab keeps its own sort order. Size sorting uses file sizes and leaves folders ordered by name.
 
 **Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
+
+## Duplicate File Finder and Disk Usage Analyzer
+
+Open a local folder, then press **F8** for duplicates or **F9** for disk usage. Both tools are also in **Commands**. They scan the active folder and its descendants in the background, including hidden files regardless of the current filter. Links, reparse points, special files and inaccessible entries are skipped. Archive views are excluded.
+
+- **Duplicate File Finder** groups nonempty files by size, then compares SHA-256 hashes for matching sizes. Groups appear largest first. Click a path to reveal it in the system file manager. The scan leaves all files in place.
+- **Disk Usage Analyzer** shows the relative sizes of the 12 largest entries and groups the remainder under **Other**. The list includes every scanned entry at the current level. Click a folder in either view to explore it, press **Backspace** to go up, or click a file to reveal it.
+
+Sizes are logical bytes per path. Hard links can appear in the same group and share storage, so totals can differ from actual space on disk. **Rescan** starts again at the original folder. **Esc** cancels the scan or closes the results.
 
 ## Grid and preview
 
@@ -197,6 +227,10 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 
 ### Transfer progress and history
 
+**Transfer queue · F10** — While a local copy or move is running, use Ctrl+C or Ctrl+X followed by Ctrl+V, or drag another selection to a folder. Each batch keeps its source paths and destination and starts in submission order. Open **Queue** to remove a waiting batch, clear all waiting transfers, pause after the current batch, or resume. Closing the panel keeps transfers running.
+
+An error or cancellation pauses the remaining queue. **Resume** starts the next waiting batch. Retry any unfinished items from the stopped batch separately. Each successful batch has its own undo entry. The queue lives in the current window and excludes network, archive and folder sync jobs.
+
 The toolbar shows the current item, batch count and **Cancel** button. Copies also show the current filename and bytes transferred against the size of the current file or folder. Each top-level item gets an equal segment of the progress bar.
 
 | Action | Shortcut | What happens |
@@ -211,7 +245,20 @@ Both panes share up to 50 undo batches for the current session. Undo removes a n
 
 **Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the same clipboard.
 
-Existing items are never replaced. Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
+### Name conflicts during local transfers
+
+When a copy or move encounters an existing name, FilePika shows the incoming and existing paths and file sizes. Choose an action to continue.
+
+| Action | Result |
+| --- | --- |
+| Keep Both | Use an available numbered name like `report (2).pdf`. |
+| Skip | Leave both items untouched and continue. Skipped cuts stay on the clipboard. |
+| Replace | Send the previous item to Trash. **Replacing a folder replaces its entire tree.** Undo reverses the incoming transfer. Recover the previous version separately from Trash. |
+| Cancel batch or Esc | Stop the batch and pause waiting transfers. Completed items stay in place. |
+
+**Apply to all** remembers the action for the rest of the current batch. Replacing files and replacing folders require separate decisions. Replace is unavailable for overlapping paths and file/folder mismatches. Sync, archives and remote transfers retain their own conflict handling.
+
+Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
 
 ## Dual pane
 
@@ -224,6 +271,14 @@ Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders sid
 | Return to one pane | <kbd>F6</kbd> keeps the active pane visible |
 
 The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.
+
+### Compare and sync folders
+
+Open two separate local folders in dual pane and press <kbd>F7</kbd> or click **Compare**. FilePika compares relative paths and file contents in the background. The scan covers both folder trees, including hidden items, regardless of search filters. A folder missing from one side appears as a single row for its entire tree.
+
+Choose **Left → Right** or **Right → Left** to copy all missing items in that direction. Existing files stay in place. Different contents or a file and folder sharing a path appear as conflicts for manual review. Run Compare again to check the result or copy missing items in the opposite direction.
+
+**Rescan** refreshes the preview. **Esc** cancels a scan or transfer. If a source changes after preview, the copy stops and completed copies remain undoable as one batch. Scans read file contents and can take time on large folders. Nested roots, archives, links and special files are unsupported.
 
 ## Tabs
 

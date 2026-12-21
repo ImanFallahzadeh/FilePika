@@ -24,6 +24,7 @@ impl EventEmitter<PaneEvent> for Browser {}
 pub(super) struct Workspace {
     ops: commands::Operations,
     preferences: Option<preferences::Panel>,
+    updates: preferences::Updates,
     panes: Vec<Entity<Browser>>,
     active: usize,
     split: bool,
@@ -34,11 +35,15 @@ impl Workspace {
         let mut workspace = Self {
             ops: Default::default(),
             preferences: None,
+            updates: Default::default(),
             panes: Vec::new(),
             active: 0,
             split: false,
         };
         workspace.add_pane(path, window, cx);
+        if crate::updater::official() && !cx.global::<Settings>().disable_updates {
+            workspace.check_updates(cx);
+        }
         workspace
     }
 

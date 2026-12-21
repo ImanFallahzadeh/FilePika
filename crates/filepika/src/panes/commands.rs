@@ -1,9 +1,15 @@
 use super::*;
+mod analysis;
+use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
+mod compare;
+mod conflict;
+mod console;
 mod network;
 mod palette;
 mod properties;
+mod queue;
 mod terminal;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
@@ -31,9 +37,14 @@ pub(super) struct Operations {
     palette: Option<palette::Picker>,
     archive: Option<archives::Dialog>,
     bulk: Option<bulk::Dialog>,
+    comparison: Option<compare::Dialog>,
+    console: Option<console::Session>,
+    analysis: Option<analysis::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
     running: Option<Active>,
+    queue: queue::Queue,
+    conflict: Option<conflict::Dialog>,
     undo: Vec<Batch>,
     redo: Vec<Batch>,
     status: String,
@@ -189,6 +200,39 @@ impl Workspace {
         if k.key == "escape" {
             native::cancel();
         }
+        if self.ops.conflict.is_some() {
+            self.conflict_keys(e, cx);
+            return;
+        }
+        if self.ops.queue.open {
+            cx.stop_propagation();
+            if matches!(k.key.as_str(), "escape" | "f10") && !e.is_held {
+                self.ops.queue.open = false;
+                cx.notify();
+            }
+            return;
+        }
+        if self.console_visible() {
+            cx.stop_propagation();
+            self.console_key(e, cx);
+            return;
+        }
+        if self.ops.analysis.is_some() {
+            cx.stop_propagation();
+            match k.key.as_str() {
+                "escape" => self.close_analysis(cx),
+                "backspace" => self.analysis_up(cx),
+                _ => (),
+            }
+            return;
+        }
+        if self.ops.comparison.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" {
+                self.close_comparison(cx);
+            }
+            return;
+        }
         if self.ops.network.is_some() {
             self.network_key(e, cx);
             return;
@@ -248,6 +292,13 @@ impl Workspace {
                 return;
             }
             let picker = k.modifiers.shift && k.key == "p";
+            if k.key == "j" && !k.modifiers.shift {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.show_console(cx);
+                }
+                return;
+            }
             let terminal =
                 !k.modifiers.shift && matches!(k.key.as_str(), "`" | "backquote" | "grave");
             if picker || terminal {
@@ -281,6 +332,34 @@ impl Workspace {
             return;
         }
         let primary = k.modifiers.control || k.modifiers.platform;
+        if !primary && k.key == "f10" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_queue(cx);
+            }
+            return;
+        }
+        if !primary && matches!(k.key.as_str(), "f8" | "f9") {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.analyze(
+                    if k.key == "f8" {
+                        Mode::Duplicates
+                    } else {
+                        Mode::Usage
+                    },
+                    cx,
+                );
+            }
+            return;
+        }
+        if !primary && k.key == "f7" && self.split {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.compare_folders(cx);
+            }
+            return;
+        }
         if k.key == "escape"
             && let Some(active) = &self.ops.running
         {
@@ -337,7 +416,11 @@ impl Workspace {
     }
 
     fn command(&mut self, cmd: Command, cx: &mut Context<Self>) {
-        if self.ops.running.is_some() || self.ops.prompt.is_some() {
+        if self.ops.prompt.is_some()
+            || (self.ops.running.is_some()
+                && (!self.ops.queue.active()
+                    || !matches!(cmd, Command::Copy | Command::Cut | Command::Paste)))
+        {
             return;
         }
         self.ops.failed = false;
@@ -474,15 +557,15 @@ impl Workspace {
         } else {
             mode
         };
-        let jobs = paths
-            .into_iter()
-            .map(|source| Operation::Paste {
-                source,
-                parent: parent.clone(),
-                mode,
-            })
-            .collect();
-        self.start(jobs, clipboard && mode == Transfer::Cut, cx)
+        if paths.is_empty()
+            || self.ops.prompt.is_some()
+            || self.ops.conflict.is_some()
+            || self.ops.queue.open
+            || (self.ops.running.is_some() && !self.ops.queue.active())
+        {
+            return;
+        }
+        self.enqueue(paths, parent, mode, clipboard, cx);
     }
     pub(super) fn import_files(
         &mut self,
@@ -490,9 +573,12 @@ impl Workspace {
         parent: &std::path::Path,
         cx: &mut Context<Self>,
     ) {
-        if self.ops.running.is_some()
+        if (self.ops.running.is_some() && !self.ops.queue.active())
             || self.ops.prompt.is_some()
             || self.ops.bulk.is_some()
+            || self.ops.comparison.is_some()
+            || self.ops.analysis.is_some()
+            || self.console_visible()
             || self.ops.properties.is_some()
         {
             return;
@@ -603,31 +689,62 @@ impl Workspace {
         .into();
         cx.notify();
         Self::poll_progress(&control, cx);
+        let interactive = self.ops.queue.active() && direction == Direction::Forward;
+        let (prompts, dialogs) = async_channel::bounded(1);
         let task = cx.background_spawn(async move {
-            let mut completed = 0;
+            let mut jobs = jobs;
+            let mut done = vec![];
+            let mut skipped = 0;
             let mut inverse = vec![];
-            let result = Step::preflight_renames(&jobs, &control).and_then(|_| {
-                jobs.iter().try_for_each(|step| {
-                    if let Some(reverse) = step.run(completed + 1, &control)? {
-                        inverse.push(reverse);
-                    }
-                    completed += 1;
-                    Ok::<_, std::io::Error>(())
-                })
-            });
+            let result = conflict::execute(
+                &mut jobs,
+                &control,
+                interactive,
+                prompts,
+                &mut done,
+                &mut inverse,
+                &mut skipped,
+            )
+            .await;
             inverse.reverse();
-            (jobs, completed, inverse, result)
+            (jobs, done, inverse, skipped, result)
         });
         cx.spawn(async move |this, cx| {
-            let (mut jobs, completed, inverse, result) = task.await;
+            while let Ok(dialog) = dialogs.recv().await {
+                if this
+                    .update(cx, |s, cx| {
+                        if s.ops
+                            .running
+                            .as_ref()
+                            .is_some_and(|a| !a.control.cancelled())
+                        {
+                            s.ops.conflict = Some(dialog);
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let (mut jobs, done, inverse, skipped, result) = task.await;
+            let completed = done.len();
             let _ = this.update(cx, |s, cx| {
                 s.ops.running = None;
                 let old_clipboard = s.ops.clipboard.clone();
-                if consume_cut {
-                    if completed == total {
-                        s.ops.clipboard = None
-                    } else if let Some((paths, _)) = &mut s.ops.clipboard {
-                        paths.drain(..completed);
+                // Only completed cuts leave the original clipboard selection.
+                if consume_cut
+                    && queue::matches_cut(&s.ops.clipboard, &jobs)
+                    && let Some((paths, _)) = &mut s.ops.clipboard
+                {
+                    let mut index = 0;
+                    paths.retain(|_| {
+                        let keep = done.binary_search(&index).is_err();
+                        index += 1;
+                        keep
+                    });
+                    if paths.is_empty() {
+                        s.ops.clipboard = None;
                     }
                 }
                 if completed > 0 {
@@ -637,10 +754,7 @@ impl Workspace {
                             s.ops.undo.clear();
                         }
                     }
-                    s.finished(
-                        jobs.drain(..completed).map(|step| step.operation().clone()),
-                        cx,
-                    );
+                    s.finished(done.iter().map(|&i| jobs[i].committed_operation()), cx);
                     if direction == Direction::Redo {
                         for output in &inverse {
                             s.ops
@@ -664,6 +778,9 @@ impl Workspace {
                     }
                 }
                 // Failed or cancelled history items can be retried without repeating committed steps.
+                if direction != Direction::Forward {
+                    jobs.drain(..completed);
+                }
                 if !jobs.is_empty() {
                     match direction {
                         Direction::Undo => s.ops.undo.push(jobs),
@@ -671,10 +788,14 @@ impl Workspace {
                         _ => (),
                     }
                 }
+                let success = result.is_ok();
                 match result {
                     Ok(()) => match direction {
                         Direction::Undo => s.ops.status = format!("Undone · {completed}"),
                         Direction::Redo => s.ops.status = format!("Redone · {completed}"),
+                        _ if skipped > 0 => {
+                            s.ops.status = format!("{completed} completed · {skipped} skipped")
+                        }
                         _ if total > 1 => s.ops.status = format!("{completed} items completed"),
                         _ => (),
                     },
@@ -703,6 +824,7 @@ impl Workspace {
                         .status
                         .push_str(&format!(" · Clipboard not updated: {e}"));
                 }
+                s.finish_transfer(success, cx);
                 cx.notify()
             });
         })
@@ -1049,7 +1171,7 @@ impl Workspace {
                                 .text_xs()
                                 .child(format!(
                                     "{}  {}/{}",
-                                    self.ops.status,
+                                    self.ops.queue.label().unwrap_or(&self.ops.status),
                                     p.item.max(1),
                                     active.total
                                 ))
@@ -1071,6 +1193,16 @@ impl Workspace {
                                 ),
                         ),
                 )
+                .when(self.ops.queue.active(), |bar| {
+                    let mut bar = bar;
+                    for cmd in [Command::Copy, Command::Cut, Command::Paste] {
+                        bar = bar.child(
+                            button(cmd.label(), cmd.label(), t)
+                                .on_click(cx.listener(move |s, _, _, cx| s.command(cmd, cx))),
+                        );
+                    }
+                    bar.child(self.queue_button(t, cx))
+                })
                 .child(
                     button("Cancel", if stopping { "Stopping…" } else { "Cancel" }, t).on_click(
                         cx.listener(|s, _, _, cx| {
@@ -1082,12 +1214,21 @@ impl Workspace {
                     ),
                 );
         }
+        if self.ops.queue.waiting() > 0 {
+            bar = bar.child(self.queue_button(t, cx));
+        }
         bar = bar.child(
             button("commands", "Commands", t)
                 .bg(rgb(t.surface))
                 .text_color(rgb(t.accent))
                 .on_click(cx.listener(|s, _, _, cx| s.open_palette(cx))),
         );
+        if self.split {
+            bar = bar.child(
+                button("compare", "Compare", t)
+                    .on_click(cx.listener(|s, _, _, cx| s.compare_folders(cx))),
+            );
+        }
         for (label, redo, enabled) in [
             ("Undo", false, !self.ops.undo.is_empty()),
             ("Redo", true, !self.ops.redo.is_empty()),
@@ -1124,6 +1265,13 @@ impl Workspace {
                     }),
             );
         }
+        if let Some(label) = self.updates.badge() {
+            bar = bar.child(
+                button("update-badge", label, t)
+                    .text_color(rgb(t.accent))
+                    .on_click(cx.listener(|s, _, _, cx| s.open_updates(cx))),
+            );
+        }
         let mut status = self.ops.status.clone();
         if self.ops.running.is_none()
             && !self.ops.failed
@@ -1154,6 +1302,21 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if self.ops.conflict.is_some() {
+            return self.conflict_card(t, cx);
+        }
+        if self.ops.queue.open {
+            return Some(self.queue_card(t, cx));
+        }
+        if self.console_visible() {
+            return self.console_card(t, cx);
+        }
+        if self.ops.analysis.is_some() {
+            return self.analysis_card(t, cx);
+        }
+        if self.ops.comparison.is_some() {
+            return self.comparison_card(t, cx);
+        }
         if self.ops.network.is_some() {
             return self.network_card(t, cx);
         }
@@ -1403,6 +1566,9 @@ mod tests {
         cx.simulate_click(pos, Modifiers::none());
         cx.simulate_keystrokes("enter ctrl-v");
         cx.run_until_parked();
+        assert!(cx.debug_bounds("conflict-cancel").is_some());
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
         assert!(tmp.path().join("out/a").exists());
         assert!(!tmp.path().join("a").exists());
         assert_eq!(
@@ -1446,7 +1612,13 @@ mod tests {
             fs::read_to_string(dest.path().join("sample.txt")).unwrap(),
             "existing"
         );
-        ws.read_with(cx, |w, _| assert!(w.ops.failed));
+        ws.read_with(cx, |w, _| assert!(w.ops.conflict.is_some()));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!(
+            fs::read(dest.path().join("sample.txt")).unwrap(),
+            b"existing"
+        );
     }
     #[gpui::test]
     fn external_drops_copy_to_folder_and_background(cx: &mut TestAppContext) {
@@ -1579,7 +1751,11 @@ mod tests {
         assert!(tmp.path().join("a.txt").exists());
         cx.simulate_keystrokes("ctrl-v");
         cx.run_until_parked();
-        assert!(ws.read_with(cx, |s, _| s.ops.failed));
+        assert!(ws.read_with(cx, |s, _| s.ops.conflict.is_some()));
+        let skip = cx.debug_bounds("conflict-skip").unwrap().center();
+        cx.simulate_click(skip, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(fs::read(dir.join("a.txt")).unwrap(), b"hello");
         cx.simulate_keystrokes("tab down ctrl-x tab ctrl-v");
         cx.run_until_parked();
         assert_eq!(fs::read_to_string(dir.join("b.txt")).unwrap(), "world");

@@ -6,7 +6,7 @@ use crate::{
 
 #[derive(Default)]
 pub(super) struct Panel {
-    browsing: bool,
+    page: &'static str,
     error: Option<String>,
 }
 fn chip(id: &'static str, selected: bool, t: Palette) -> Stateful<Div> {
@@ -36,7 +36,10 @@ fn row(label: &'static str) -> Div {
 }
 impl Workspace {
     pub(super) fn open_preferences(&mut self, cx: &mut Context<Self>) {
-        self.preferences = Some(Panel::default());
+        self.preferences = Some(Panel {
+            page: "appearance",
+            ..Default::default()
+        });
         cx.notify();
     }
     fn save_preferences(&mut self, new: Settings, cx: &mut Context<Self>) {
@@ -52,16 +55,17 @@ impl Workspace {
         let panel = self.preferences.as_ref()?;
         let prefs = *cx.global::<Settings>();
         let mut pages = div().flex().gap_1();
-        for (id, title, browsing) in [
-            ("appearance", "Appearance", false),
-            ("browsing", "Browsing", true),
+        for (id, title) in [
+            ("appearance", "Appearance"),
+            ("browsing", "Browsing"),
+            ("updates", "Updates"),
         ] {
             pages = pages.child(
-                chip(id, browsing == panel.browsing, t)
+                chip(id, id == panel.page, t)
                     .child(title)
                     .on_click(cx.listener(move |s, _, _, cx| {
                         if let Some(p) = &mut s.preferences {
-                            p.browsing = browsing;
+                            p.page = id;
                             cx.notify()
                         }
                     })),
@@ -84,7 +88,14 @@ impl Workspace {
                 body = body.child(line);
             }};
         }
-        if panel.browsing {
+        if panel.page == "updates" {
+            choices!(
+                "Check on startup",
+                disable_updates,
+                [("updates-on", "On", false), ("updates-off", "Off", true)]
+            );
+            body = body.child(self.update_controls(t, cx));
+        } else if panel.page == "browsing" {
             choices!(
                 "Start in",
                 startup,
@@ -188,7 +199,9 @@ impl Workspace {
             body = body.child(sample);
         }
         let note = panel.error.clone().unwrap_or_else(|| {
-            if panel.browsing {
+            if panel.page == "updates" {
+                "Updates come from GitHub Releases. Installation keeps a versioned backup."
+            } else if panel.page == "browsing" {
                 "Tab defaults apply to new tabs. Turning off recording keeps existing history."
             } else {
                 "Changes are saved automatically and applied to both panes."
@@ -262,6 +275,167 @@ impl Workspace {
     }
 }
 
+use crate::updater::{self, Update};
+
+#[derive(Default)]
+pub(super) enum Updates {
+    #[default]
+    Idle,
+    Checking,
+    Current,
+    Available(Update),
+    Installing,
+    Installed(String),
+    Error(String),
+}
+
+impl Updates {
+    pub(super) fn badge(&self) -> Option<&'static str> {
+        match self {
+            Self::Available(_) => Some("Update"),
+            Self::Installing => Some("Updating…"),
+            Self::Installed(_) => Some("Reopen app"),
+            _ => None,
+        }
+    }
+}
+
+impl Workspace {
+    pub(super) fn open_updates(&mut self, cx: &mut Context<Self>) {
+        self.preferences = Some(Panel {
+            page: "updates",
+            ..Default::default()
+        });
+        if matches!(
+            self.updates,
+            Updates::Idle | Updates::Error(_) | Updates::Current
+        ) {
+            self.check_updates(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn check_updates(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.updates,
+            Updates::Installing | Updates::Checking | Updates::Installed(_)
+        ) {
+            return;
+        }
+        self.updates = Updates::Checking;
+        let task = cx.background_spawn(async { updater::check() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.updates = match result {
+                    Ok(Some(update)) => Updates::Available(update),
+                    Ok(None) => Updates::Current,
+                    Err(e) => Updates::Error(format!("Check failed. {e}")),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn install_update(&mut self, cx: &mut Context<Self>) {
+        let Updates::Available(update) = &self.updates else {
+            return;
+        };
+        let update = update.clone();
+        let version = update.version.to_string();
+        self.updates = Updates::Installing;
+        let task = cx.background_spawn(async move { updater::stage(&update) });
+        cx.spawn(async move |this, cx| {
+            let staged = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.updates = match staged.and_then(|package| package.install()) {
+                    Ok(()) => Updates::Installed(version),
+                    Err(e) => Updates::Error(format!("Update failed. {e}")),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn update_controls(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+        let mut actions = div().flex().gap_2();
+        let status = match &self.updates {
+            Updates::Idle => "Check GitHub for a newer version.".into(),
+            Updates::Checking => "Checking GitHub…".into(),
+            Updates::Current => "FilePika is up to date.".into(),
+            Updates::Available(update) => format!(
+                "v{} available · {}",
+                update.version,
+                view::bytes(update.size)
+            ),
+            Updates::Installing => {
+                "Downloading and verifying the update. Keep FilePika open.".into()
+            }
+            Updates::Installed(version) => {
+                format!("v{version} installed. Close and reopen FilePika to use it.")
+            }
+            Updates::Error(e) => e.clone(),
+        };
+        if matches!(self.updates, Updates::Available(_)) && updater::official() {
+            actions = actions.child(
+                chip("install-update", true, t)
+                    .child("Download and install")
+                    .on_click(cx.listener(|s, _, _, cx| s.install_update(cx))),
+            );
+        } else if !matches!(
+            self.updates,
+            Updates::Checking | Updates::Installing | Updates::Installed(_)
+        ) {
+            actions = actions.child(
+                chip("check-updates", true, t)
+                    .child("Check now")
+                    .on_click(cx.listener(|s, _, _, cx| s.check_updates(cx))),
+            );
+        }
+        actions = actions.child(
+            chip("release-page", false, t)
+                .child("GitHub Releases")
+                .on_click(cx.listener(|_, _, _, cx| cx.open_url(updater::RELEASES))),
+        );
+        let label = if updater::official() {
+            "Installed"
+        } else {
+            "Development build · automatic installation disabled"
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_md()
+            .bg(rgb(t.rail))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(t.muted))
+                    .child(format!("{label} · v{}", updater::CURRENT)),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .max_h(px(62.))
+                    .id("update-status")
+                    .overflow_y_scroll()
+                    .text_color(rgb(if matches!(self.updates, Updates::Error(_)) {
+                        t.error
+                    } else {
+                        t.text
+                    }))
+                    .child(status),
+            )
+            .child(actions)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Accent, Library, Settings, Theme, Workspace};
@@ -273,6 +447,24 @@ mod tests {
             .center();
         cx.simulate_click(pos, Modifiers::none());
         cx.run_until_parked();
+    }
+    #[gpui::test]
+    fn updates_settings_and_manual_check_controls(cx: &mut TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(folder.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        click(cx, "settings");
+        click(cx, "updates");
+        assert!(cx.debug_bounds("check-updates").is_some());
+        assert!(cx.debug_bounds("release-page").is_some());
+        click(cx, "updates-off");
+        ws.read_with(cx, |_, cx| assert!(cx.global::<Settings>().disable_updates));
+        click(cx, "updates-on");
+        ws.read_with(cx, |_, cx| {
+            assert!(!cx.global::<Settings>().disable_updates)
+        });
+        click(cx, "settings-done");
+        assert!(cx.debug_bounds("check-updates").is_none());
     }
     #[gpui::test]
     fn live_preferences_and_tab_defaults(cx: &mut TestAppContext) {

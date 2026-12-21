@@ -1,0 +1,407 @@
+use renamore::rename_exclusive;
+use semver::Version;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+pub const RELEASES: &str = "https://github.com/ImanFallahzadeh/FilePika/releases/latest";
+const API: &str = "https://api.github.com/repos/ImanFallahzadeh/FilePika/releases/latest";
+const MAX_SIZE: u64 = 256 * 1024 * 1024;
+
+pub fn official() -> bool {
+    option_env!("FILEPIKA_RELEASE") == Some(CURRENT) && !cfg!(debug_assertions)
+}
+
+fn platform() -> io::Result<&'static str> {
+    match (env::consts::OS, env::consts::ARCH) {
+        ("windows", "x86_64") => Ok("FilePika-Windows-x64.exe"),
+        ("linux", "x86_64") => Ok("FilePika-Linux-x64.tar.gz"),
+        ("macos", "aarch64") => Ok("FilePika-macOS-Apple-Silicon.zip"),
+        ("macos", "x86_64") => Ok("FilePika-macOS-Intel.zip"),
+        _ => Err(io::Error::other("No release for this platform.")),
+    }
+}
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    draft: bool,
+    prerelease: bool,
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    size: u64,
+    digest: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Update {
+    pub version: Version,
+    pub size: u64,
+    digest: [u8; 32],
+}
+
+fn select(release: Release, current: &str, asset: &str) -> io::Result<Option<Update>> {
+    if release.draft || release.prerelease {
+        return Ok(None);
+    }
+    let version = Version::parse(release.tag_name.strip_prefix('v').unwrap_or(""))
+        .map_err(io::Error::other)?;
+    if !version.pre.is_empty()
+        || !version.build.is_empty()
+        || version <= Version::parse(current).map_err(io::Error::other)?
+    {
+        return Ok(None);
+    }
+    let package = release
+        .assets
+        .into_iter()
+        .find(|a| a.name == asset)
+        .ok_or_else(|| io::Error::other("Release missing this platform."))?;
+    let digest = package
+        .digest
+        .and_then(|s| s.strip_prefix("sha256:").map(str::to_owned))
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| io::Error::other("Missing release SHA-256 digest."))?;
+    if !(1..=MAX_SIZE).contains(&package.size) {
+        return Err(io::Error::other("Invalid download size."));
+    }
+    let mut expected = [0u8; 32];
+    for (index, b) in expected.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&digest[2 * index..2 * index + 2], 16).map_err(io::Error::other)?;
+    }
+    Ok(Some(Update {
+        version,
+        size: package.size,
+        digest: expected,
+    }))
+}
+
+fn fetch(url: &str, seconds: u64) -> io::Result<impl Read> {
+    let config = ureq::Agent::config_builder()
+        .https_only(true)
+        .timeout_global(Some(Duration::from_secs(seconds)))
+        .build();
+    let response = ureq::Agent::new_with_config(config)
+        .get(url)
+        .header(
+            "User-Agent",
+            concat!("FilePika/", env!("CARGO_PKG_VERSION")),
+        )
+        .call()
+        .map_err(io::Error::other)?;
+    if response.status().as_u16() != 200 {
+        return Err(io::Error::other("Unexpected response from GitHub."));
+    }
+    Ok(response.into_body().into_reader())
+}
+
+pub fn check() -> io::Result<Option<Update>> {
+    let asset = platform()?;
+    let release = serde_json::from_reader(fetch(API, 15)?.take(2 * 1024 * 1024))?;
+    select(release, CURRENT, asset)
+}
+
+impl Update {
+    fn download(&self, dir: &Path) -> io::Result<PathBuf> {
+        let name = platform()?;
+        // Construct the URL locally. Never execute a URL provided by release notes.
+        let url = format!(
+            "https://github.com/ImanFallahzadeh/FilePika/releases/download/v{}/{name}",
+            self.version
+        );
+        let file = dir.join(name);
+        self.verify_into(fetch(&url, 180)?, fs::File::create_new(&file)?)?;
+        Ok(file)
+    }
+    fn verify_into(&self, input: impl Read, mut output: impl Write) -> io::Result<()> {
+        let mut reader = input.take(self.size + 1);
+        let mut hash = Sha256::new();
+        let mut count = 0;
+        let mut buf = vec![0; 128 * 1024];
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+            output.write_all(&buf[..n])?;
+            count += n as u64;
+        }
+        if count != self.size || hash.finalize()[..] != self.digest {
+            return Err(io::Error::other(
+                "Download failed verification. Nothing installed.",
+            ));
+        }
+        output.flush()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn install_path(exe: &Path) -> io::Result<PathBuf> {
+    let bundle = exe
+        .ancestors()
+        .nth(3)
+        .ok_or_else(|| io::Error::other("Open FilePika.app to update."))?;
+    if bundle.extension().is_none_or(|v| v != "app")
+        || exe != bundle.join("Contents/MacOS/filepika")
+    {
+        return Err(io::Error::other("Open FilePika.app to update."));
+    }
+    Ok(bundle.to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn unpack(package: PathBuf, dir: &Path) -> io::Result<PathBuf> {
+    use std::process::Command;
+    let app = dir.join("FilePika.app");
+    if !Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(package)
+        .arg(dir)
+        .status()?
+        .success()
+        || !app.join("Contents/MacOS/filepika").is_file()
+        || !Command::new("/usr/bin/codesign")
+            .args(["--verify", "--strict"])
+            .arg(&app)
+            .status()?
+            .success()
+    {
+        return Err(io::Error::other("Invalid macOS app bundle."));
+    }
+    Ok(app)
+}
+
+#[cfg(target_os = "linux")]
+fn unpack(package: PathBuf, dir: &Path) -> io::Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(fs::File::open(package)?));
+    let path = dir.join("filepika");
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        if entry.path()?.as_ref() != Path::new("FilePika/filepika") {
+            continue;
+        }
+        if !entry.header().entry_type().is_file() || !(1..=MAX_SIZE).contains(&entry.size()) {
+            break;
+        }
+        let mut file = fs::File::create_new(&path)?;
+        if io::copy(&mut entry, &mut file)? != entry.size() {
+            break;
+        }
+        file.set_permissions(fs::Permissions::from_mode(0o755))?;
+        file.sync_all()?;
+        return Ok(path);
+    }
+    Err(io::Error::other("Missing Linux executable."))
+}
+
+pub struct Staged {
+    _dir: tempfile::TempDir,
+    target: PathBuf,
+    incoming: PathBuf,
+    backup: PathBuf,
+}
+
+pub fn stage(update: &Update) -> io::Result<Staged> {
+    if !official() {
+        return Err(io::Error::other(
+            "Install updates from an official release.",
+        ));
+    }
+    let target = env::current_exe()?;
+    #[cfg(target_os = "macos")]
+    let target = install_path(&target)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| io::Error::other("Invalid installation path."))?;
+    let mut name = target.file_name().unwrap().to_owned();
+    name.push(format!(".v{CURRENT}.bak"));
+    let backup = parent.join(name);
+    if backup.try_exists()? {
+        return Err(io::Error::other(
+            "Previous backup exists. Move it before updating.",
+        ));
+    }
+    let dir = tempfile::Builder::new()
+        .prefix(".filepika-update-")
+        .tempdir_in(parent)?;
+    let incoming = update.download(dir.path())?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let incoming = unpack(incoming, dir.path())?;
+    Ok(Staged {
+        _dir: dir,
+        target,
+        incoming,
+        backup,
+    })
+}
+
+impl Staged {
+    // Commit on the UI thread so closing the window cannot interrupt the swap.
+    pub fn install(self) -> io::Result<()> {
+        rename_exclusive(&self.target, &self.backup)?;
+        if let Err(e) = rename_exclusive(&self.incoming, &self.target) {
+            if rename_exclusive(&self.backup, &self.target).is_err() {
+                return Err(io::Error::other(format!(
+                    "Recover the original at {}",
+                    self.backup.display()
+                )));
+            }
+            return Err(e);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release(tag: &str) -> Release {
+        Release {
+            tag_name: tag.into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![Asset {
+                name: "file".into(),
+                size: 3,
+                digest: Some(
+                    "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                        .into(),
+                ),
+            }],
+        }
+    }
+
+    #[test]
+    fn only_newer_stable_matching_releases_are_eligible() {
+        for tag in ["v0.2.2", "v0.2.1", "v0.3.0-beta.1", "v0.3.0+local"] {
+            assert!(select(release(tag), "0.2.2", "file").unwrap().is_none());
+        }
+        let mut r = release("v0.2.10");
+        r.draft = true;
+        assert!(select(r, "0.2.2", "file").unwrap().is_none());
+        let mut r = release("v0.2.10");
+        r.assets[0].digest = None;
+        assert!(select(r, "0.2.2", "file").is_err());
+        assert!(select(release("v0.2.10"), "0.2.2", "other").is_err());
+        assert!(
+            select(release("v0.2.10"), "0.2.2", "file")
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn rejects_corrupt_truncated_and_oversized_downloads() {
+        let update = select(release("v1.0.0"), "0.2.0", "file").unwrap().unwrap();
+        update.verify_into("abc".as_bytes(), io::sink()).unwrap();
+        for input in ["ab", "abcd", "abd"] {
+            assert!(update.verify_into(input.as_bytes(), io::sink()).is_err());
+        }
+    }
+
+    #[test]
+    fn preserves_original_on_failure_and_keeps_backup_on_success() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("app");
+        let backup = tmp.path().join("app.bak");
+        fs::write(&target, "old").unwrap();
+        let package = || {
+            let dir = tempfile::tempdir_in(tmp.path()).unwrap();
+            Staged {
+                incoming: dir.path().join("new"),
+                target: target.clone(),
+                backup: backup.clone(),
+                _dir: dir,
+            }
+        };
+        assert!(package().install().is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"old");
+        let good = package();
+        fs::write(&good.incoming, "new").unwrap();
+        good.install().unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), b"old");
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert!(package().install().is_err());
+        assert_eq!(fs::read(&backup).unwrap(), b"old");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn can_update_while_windows_executable_is_running() {
+        // Run a disposable copy of this test binary, never the installed app.
+        use std::{process::Command, thread};
+        if env::var_os("FILEPIKA_SWAP_TEST_CHILD").is_some() {
+            fs::write("ready", b"").unwrap();
+            for _ in 0..200 {
+                if Path::new("done").exists() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            panic!("Timed out waiting for replacement");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let target = root.join("test.exe");
+        let backup = root.join("previous.bak");
+        fs::copy(env::current_exe().unwrap(), &target).unwrap();
+        let mut process = Command::new(&target)
+            .current_dir(root)
+            .env("FILEPIKA_SWAP_TEST_CHILD", "1")
+            .args([
+                "--exact",
+                "updater::tests::can_update_while_windows_executable_is_running",
+            ])
+            .spawn()
+            .unwrap();
+        for _ in 0..200 {
+            if root.join("ready").exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(root.join("ready").exists());
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let incoming = dir.path().join("new.exe");
+        fs::write(&incoming, b"updated").unwrap();
+        let result = Staged {
+            _dir: dir,
+            target: target.clone(),
+            incoming,
+            backup: backup.clone(),
+        }
+        .install();
+        fs::write(root.join("done"), b"").unwrap();
+        assert!(process.wait().unwrap().success());
+        result.unwrap();
+        assert!(backup.exists());
+        assert_eq!(fs::read(target).unwrap(), b"updated");
+    }
+
+    #[test]
+    #[ignore = "Downloads the current public release without installing it"]
+    fn verify_live_release() {
+        let r = serde_json::from_reader(fetch(API, 30).unwrap().take(2 * 1024 * 1024)).unwrap();
+        let update = select(r, "0.0.0", platform().unwrap()).unwrap().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = update.download(dir.path()).unwrap();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        unpack(file, dir.path()).unwrap();
+        #[cfg(windows)]
+        assert!(fs::read(file).unwrap().starts_with(b"MZ"));
+        println!("Verified {} v{}", platform().unwrap(), update.version);
+    }
+}

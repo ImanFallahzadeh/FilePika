@@ -33,6 +33,7 @@ pub struct Settings {
     pub preview: bool,
     pub hidden: bool,
     pub private: bool,
+    pub disable_updates: bool,
 }
 impl Global for Settings {}
 impl Settings {
