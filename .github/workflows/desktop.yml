@@ -112,9 +112,12 @@ jobs:
           }
           Invoke-SetupStep ./out/FilePika-Windows-x64-Setup.exe /S
           if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
-          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $run = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
           function Test-ShortcutStartup {
-            (Get-ItemPropertyValue $run 'FilePika Win+E' -ErrorAction SilentlyContinue) -eq ('"' + $dir + '\filepika.exe" --win-e-listen')
+            $value = [Microsoft.Win32.Registry]::GetValue($run, 'FilePika Win+E', $null)
+            if ($null -eq $value) { return $false }
+            if ($value -ne ('"' + $dir + '\filepika.exe" --win-e-listen')) { throw 'Unexpected Win+E command' }
+            return $true
           }
           if (Test-ShortcutStartup) { throw 'Silent install changed Win+E' }
           # Wait only for the configuration command, not its resident child.
