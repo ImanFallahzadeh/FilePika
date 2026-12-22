@@ -1629,6 +1629,7 @@ dependencies = [
  "url",
  "vt100",
  "windows 0.62.2",
+ "winreg 0.56.0",
  "x11rb",
  "zeroize",
 ]

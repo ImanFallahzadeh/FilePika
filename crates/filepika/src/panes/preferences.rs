@@ -59,6 +59,8 @@ impl Workspace {
             ("appearance", "Appearance"),
             ("browsing", "Browsing"),
             ("updates", "Updates"),
+            #[cfg(windows)]
+            ("windows", "Windows"),
         ] {
             pages = pages.child(
                 chip(id, id == panel.page, t)
@@ -88,7 +90,50 @@ impl Workspace {
                 body = body.child(line);
             }};
         }
-        if panel.page == "updates" {
+        if panel.page == "windows" {
+            #[cfg(windows)]
+            {
+                use crate::windows_shell::{self, Mode};
+                body = body.child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .child("System integration"),
+                );
+                match windows_shell::current() {
+                    Ok(active) => {
+                        for (id, label, mode) in [
+                            ("shell-off", "Off · Restore previous settings", Mode::Off),
+                            ("shell-menu", "Right-click · Open in FilePika", Mode::Menu),
+                            (
+                                "shell-default",
+                                "Default · Open folders and drives in FilePika",
+                                Mode::Default,
+                            ),
+                        ] {
+                            body = body.child(
+                                chip(id, active == Some(mode), t).child(label).on_click(
+                                    cx.listener(move |s, _, _, cx| {
+                                        if let Some(panel) = &mut s.preferences {
+                                            panel.error = windows_shell::apply(mode)
+                                                .err()
+                                                .map(|e| e.to_string());
+                                        }
+                                        cx.notify();
+                                    }),
+                                ),
+                            );
+                        }
+                        let hint = if active.is_none() {
+                            "Folders and drives have different settings. Select a mode to apply it to both."
+                        } else {
+                            "Default includes the menu. Win+E and system folders stay with Explorer."
+                        };
+                        body = body.child(div().text_sm().child(hint));
+                    }
+                    Err(e) => body = body.child(div().text_sm().child(e.to_string())),
+                }
+            }
+        } else if panel.page == "updates" {
             choices!(
                 "Check on startup",
                 disable_updates,
@@ -199,7 +244,9 @@ impl Workspace {
             body = body.child(sample);
         }
         let note = panel.error.clone().unwrap_or_else(|| {
-            if panel.page == "updates" {
+            if panel.page == "windows" {
+                "For this Windows account only. Uninstalling restores previous defaults."
+            } else if panel.page == "updates" {
                 "Updates come from GitHub Releases. Installation keeps a versioned backup."
             } else if panel.page == "browsing" {
                 "Tab defaults apply to new tabs. Turning off recording keeps existing history."
@@ -245,13 +292,15 @@ impl Workspace {
                     .pt_3()
                     .flex()
                     .justify_between()
-                    .child(
-                        chip("defaults", false, t)
-                            .child("Reset to defaults")
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.save_preferences(Settings::default(), cx)
-                            })),
-                    )
+                    .when(panel.page != "windows", |bar| {
+                        bar.child(
+                            chip("defaults", false, t)
+                                .child("Reset to defaults")
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.save_preferences(Settings::default(), cx)
+                                })),
+                        )
+                    })
                     .child(
                         chip("settings-done", true, t)
                             .child("Done")
@@ -447,6 +496,18 @@ mod tests {
             .center();
         cx.simulate_click(pos, Modifiers::none());
         cx.run_until_parked();
+    }
+    #[cfg(windows)]
+    #[gpui::test]
+    fn portable_copy_cannot_claim_windows_defaults(cx: &mut TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let (_, cx) = cx.add_window_view(|w, cx| Workspace::new(folder.path().to_owned(), w, cx));
+        cx.run_until_parked();
+        click(cx, "settings");
+        click(cx, "windows");
+        assert!(cx.debug_bounds("shell-default").is_none());
+        assert!(cx.debug_bounds("defaults").is_none());
+        click(cx, "settings-done");
     }
     #[gpui::test]
     fn updates_settings_and_manual_check_controls(cx: &mut TestAppContext) {

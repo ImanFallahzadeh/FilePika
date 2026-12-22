@@ -34,6 +34,22 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 > [!NOTE]
 > Opening a file hands it to the operating system, which may run a program. Only open files you trust.
 
+## Windows setup
+
+Choose `FilePika-Windows-x64-Setup.exe` from [Releases](https://github.com/ImanFallahzadeh/FilePika/releases) for a per-user installation, or `FilePika-Windows-x64.exe` for portable use. Close FilePika before upgrading. Setup offers Start menu and desktop shortcuts and leaves folder associations unchanged unless you opt in.
+
+Use **Settings → Windows** in the installed copy to switch modes.
+
+| Mode | Windows behavior |
+| --- | --- |
+| Off | Remove FilePika's menu and restore the previous defaults where FilePika still owns them. |
+| Right-click | Add **Open in FilePika** for folders and drives. On Windows 11, look under **Show more options**. |
+| Default | Also request FilePika as the default shell action for filesystem folders and drives. |
+
+Explorer still manages the desktop, taskbar, Win+E and virtual folders. Apps that explicitly launch Explorer can bypass these settings. Uninstall through **Settings → Apps → Installed apps** to restore associations before removing the executable. Preferences and update backups remain on disk.
+
+To build the installer locally from PowerShell, run `cargo build --release --locked -p filepika` followed by `./packaging/windows/package.ps1`. The script verifies a pinned NSIS download and writes the installer to `target/release`.
+
 ## Run from source
 
 Install [Git](https://git-scm.com/downloads), [rustup](https://rustup.rs/) and the [native build dependencies for GPUI](https://gpui.rs/docs/). On Windows, use the MSVC toolchain with the Visual Studio **Desktop development with C++** workload and a Windows SDK. The [toolchain file](rust-toolchain) selects the Rust version for this workspace.

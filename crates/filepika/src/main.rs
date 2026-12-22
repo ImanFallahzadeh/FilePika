@@ -32,6 +32,8 @@ fn display_path<'a>(path: &'a std::path::Path, cx: &'a App) -> &'a std::path::Pa
 }
 
 mod native;
+#[cfg(windows)]
+mod windows_shell;
 use library::{Library, Saved, Section};
 mod panes;
 mod tabs;
@@ -451,6 +453,8 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    #[cfg(windows)]
+    windows_shell::installer_action();
     let prefs = Settings::load();
     let path = std::env::args_os()
         .nth(1)
