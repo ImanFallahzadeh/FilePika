@@ -24,6 +24,11 @@ fn optional<T>(r: io::Result<T>) -> io::Result<Option<T>> {
 }
 
 fn installed() -> io::Result<OsString> {
+    if crate::updater::packaged() {
+        return Err(io::Error::other(
+            "Shell integration requires the standalone installer.",
+        ));
+    }
     let exe = env::current_exe()?;
     let dir = dirs::data_local_dir()
         .ok_or_else(|| io::Error::other("No local app directory"))?

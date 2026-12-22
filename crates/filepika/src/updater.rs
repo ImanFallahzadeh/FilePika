@@ -14,8 +14,31 @@ pub const RELEASES: &str = "https://github.com/ImanFallahzadeh/FilePika/releases
 const API: &str = "https://api.github.com/repos/ImanFallahzadeh/FilePika/releases/latest";
 const MAX_SIZE: u64 = 256 * 1024 * 1024;
 
+// The same executable ships standalone and inside MSIX. Package deployment
+// owns updates whenever Windows has assigned the process a package identity.
+pub fn packaged() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{
+            Foundation::APPMODEL_ERROR_NO_PACKAGE,
+            Storage::Packaging::Appx::GetCurrentPackageFullName,
+        };
+        static PACKAGED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *PACKAGED.get_or_init(|| {
+            let mut length = 0;
+            // SAFETY: A zero-length query needs only the writable length.
+            unsafe {
+                GetCurrentPackageFullName(&mut length, std::ptr::null_mut())
+                    != APPMODEL_ERROR_NO_PACKAGE
+            }
+        })
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 pub fn official() -> bool {
-    option_env!("FILEPIKA_RELEASE") == Some(CURRENT) && !cfg!(debug_assertions)
+    !packaged() && option_env!("FILEPIKA_RELEASE") == Some(CURRENT) && !cfg!(debug_assertions)
 }
 
 fn platform() -> io::Result<&'static str> {
@@ -106,6 +129,11 @@ fn fetch(url: &str, seconds: u64) -> io::Result<impl Read> {
 }
 
 pub fn check() -> io::Result<Option<Update>> {
+    if packaged() {
+        return Err(io::Error::other(
+            "Use the Microsoft Store to update FilePika.",
+        ));
+    }
     let asset = platform()?;
     let release = serde_json::from_reader(fetch(API, 15)?.take(2 * 1024 * 1024))?;
     select(release, CURRENT, asset)

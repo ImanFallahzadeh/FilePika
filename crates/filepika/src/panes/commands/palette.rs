@@ -87,7 +87,9 @@ impl Workspace {
         }
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
         add("Transfer queue", "F10", Queue);
-        add("Check for updates", "", Updates);
+        if !crate::updater::packaged() {
+            add("Check for updates", "", Updates);
+        }
         add("Open settings", "Ctrl+,", Settings);
         add("Open folder…", "Ctrl+O", Choose);
         add("New tab", "Ctrl+T", NewTab);

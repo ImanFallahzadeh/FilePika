@@ -62,6 +62,9 @@ impl Workspace {
             #[cfg(windows)]
             ("windows", "Windows"),
         ] {
+            if id == "windows" && updater::packaged() {
+                continue;
+            }
             pages = pages.child(
                 chip(id, id == panel.page, t)
                     .child(title)
@@ -157,6 +160,13 @@ impl Workspace {
                     Err(e) => body = body.child(div().text_sm().child(e.to_string())),
                 }
             }
+        } else if panel.page == "updates" && updater::packaged() {
+            let version = format!("FilePika v{}", updater::CURRENT);
+            body = body
+                .child(div().font_weight(FontWeight::BOLD).child(version))
+                .child(div().text_sm().child(
+                    "Microsoft Store manages updates. Open the Store to check for updates.",
+                ));
         } else if panel.page == "updates" {
             choices!(
                 "Check on startup",
@@ -270,6 +280,8 @@ impl Workspace {
         let note = panel.error.clone().unwrap_or_else(|| {
             if panel.page == "windows" {
                 "For this Windows account only. Uninstalling restores previous defaults."
+            } else if panel.page == "updates" && updater::packaged() {
+                "This installation does not check GitHub for updates."
             } else if panel.page == "updates" {
                 "Updates come from GitHub Releases. Installation keeps a versioned backup."
             } else if panel.page == "browsing" {
@@ -389,6 +401,9 @@ impl Workspace {
     }
 
     pub(super) fn check_updates(&mut self, cx: &mut Context<Self>) {
+        if updater::packaged() {
+            return;
+        }
         if matches!(
             self.updates,
             Updates::Installing | Updates::Checking | Updates::Installed(_)

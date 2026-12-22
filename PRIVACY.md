@@ -15,13 +15,13 @@ These files are plain text. On Windows the parent directories are `%APPDATA%` an
 
 ## When information leaves your device
 
-- **Updates.** Official builds contact GitHub over HTTPS at startup to check the latest release. GitHub receives the connection IP address and a user agent containing the FilePika version. The check does not include file paths, searches or file contents. Turn off **Settings → Updates → Check on startup** to check only on request. Installing an update downloads the platform package from GitHub and its delivery infrastructure. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- **Updates.** Standalone release builds contact GitHub over HTTPS at startup to check the latest release. GitHub receives the connection IP address and a user agent containing the FilePika version. The check does not include file paths, searches or file contents. Turn off **Settings → Updates → Check on startup** to check only on request. Installing an update downloads the platform package from GitHub and its delivery infrastructure. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). MSIX installations skip these GitHub checks. Microsoft Store handles updates for Store installations under the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 - **Network storage.** Opening a mounted drive can contact its server through your operating system. Direct connections use a local copy of [rclone](https://rclone.org/) with temporary connection settings. The selected server receives authentication traffic, requested paths and any files you upload. FilePika does not save server passwords in its settings or library. Plain FTP exposes credentials and data in transit. Prefer SFTP or FTPS.
 - **Other programs.** Opening files, copying paths to the system clipboard, dragging files to other apps and running terminal commands can share information with the operating system or other programs. Clipboard sync, shell history and cloud backups follow their own settings.
 
 ## Windows integration
 
-Folder defaults and the optional **Win+E** shortcut are separate choices. The installer and the installed app use per-user registry entries. FilePika saves previous folder and drive defaults so it can restore them.
+The standalone Windows installer offers folder defaults and the optional **Win+E** shortcut as separate choices. These options are unavailable in the MSIX package. The standalone installer and the installed app use per-user registry entries. FilePika saves previous folder and drive defaults so it can restore them.
 
 With **Win+E** enabled, a background process starts immediately and at sign-in. Its Windows keyboard hook checks for the shortcut locally. It does not log keystrokes or transmit keyboard input. Closing the app window leaves the listener running. Select **Settings → Windows → Win+E → Explorer** to stop it and remove its startup entry. Uninstalling also removes the listener and restores folder defaults that FilePika still controls.
 
