@@ -112,6 +112,12 @@ jobs:
           }
           Invoke-SetupStep ./out/FilePika-Windows-x64-Setup.exe /S
           if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
+          if ((Get-ItemProperty $key).Publisher -ne 'Iman Fallahzadeh') { throw 'Incorrect publisher' }
+          if (!(Test-Path "$dir\LICENSE")) { throw 'Missing MIT license' }
+          foreach ($file in 'filepika.exe','Uninstall.exe') {
+            $info = (Get-Item "$dir\$file").VersionInfo
+            if ($info.ProductName -ne 'FilePika' -or $info.ProductVersion -ne $env:VERSION) { throw "Incorrect metadata for $file" }
+          }
           $run = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
           function Test-ShortcutStartup {
             $value = [Microsoft.Win32.Registry]::GetValue($run, 'FilePika Win+E', $null)
@@ -184,4 +190,4 @@ jobs:
           fi
           gh release create "$TAG" "${files[@]}" SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "FilePika $TAG" --latest="$promote" \
-            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Verify downloads with SHA256SUMS.txt."
+            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Verify downloads with SHA256SUMS.txt. [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING.md)"

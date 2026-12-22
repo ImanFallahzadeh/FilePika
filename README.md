@@ -12,6 +12,8 @@
 
 # FilePika
 
+[MIT license](LICENSE) · [Privacy policy](PRIVACY.md) · [Report a security issue privately](SECURITY.md) · [Code signing policy](CODE_SIGNING.md)
+
 FilePika is a keyboard-friendly desktop file browser. Open a folder, type part of a name, and press <kbd>Enter</kbd> to open the first match. Use the sidebar for everyday locations or click a breadcrumb to jump back up the folder tree.
 
 **Early preview** · Windows is the first development platform. macOS and Linux are planned targets and still need build and runtime testing. The [web preview](https://filepika.space) uses sample files. The desktop app reads your actual folders.

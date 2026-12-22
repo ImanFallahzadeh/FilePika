@@ -3,6 +3,7 @@ name = "filepika"
 version = "0.2.0"
 edition = "2024"
 publish = false
+license = "MIT"
 
 [dependencies]
 filepika-core = { path = "../filepika-core" }

@@ -1,0 +1,28 @@
+# FilePika desktop privacy policy
+
+This policy covers the desktop app and Windows installer, including the features shipped in [v0.2.5](https://github.com/ImanFallahzadeh/FilePika/releases/tag/v0.2.5). It does not cover the website demo. FilePika requires no FilePika account and has no built-in analytics or automatic crash reporting.
+
+## What stays on your device
+
+FilePika reads directory listings and file metadata to display folders. Previews, thumbnails, archive browsing and duplicate detection can also read file contents. Archive browsing can extract files into temporary storage.
+
+| Local record | Contents | How to control it |
+| --- | --- | --- |
+| `FilePika/settings.json` in your user configuration directory | Appearance, startup folder choice, browsing preferences and update settings | Change these in Settings. Resetting defaults enables startup update checks and recent file recording again. |
+| `FilePika/library.json` in your local application data directory | Favorites, bookmarks with paths and search terms, and up to 20 recent files | Remove individual shortcuts or choose **Clear** under Recent files. Turn off **Settings → Browsing → Record recent files** to stop adding entries. |
+
+These files are plain text. On Windows the parent directories are `%APPDATA%` and `%LOCALAPPDATA%`, respectively. Turning off recording leaves existing entries intact. To remove both records, close FilePika and delete the two JSON files. The Windows uninstaller leaves preferences, the library and versioned update backups in place.
+
+## When information leaves your device
+
+- **Updates.** Official builds contact GitHub over HTTPS at startup to check the latest release. GitHub receives the connection IP address and a user agent containing the FilePika version. The check does not include file paths, searches or file contents. Turn off **Settings → Updates → Check on startup** to check only on request. Installing an update downloads the platform package from GitHub and its delivery infrastructure. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- **Network storage.** Opening a mounted drive can contact its server through your operating system. Direct connections use a local copy of [rclone](https://rclone.org/) with temporary connection settings. The selected server receives authentication traffic, requested paths and any files you upload. FilePika does not save server passwords in its settings or library. Plain FTP exposes credentials and data in transit. Prefer SFTP or FTPS.
+- **Other programs.** Opening files, copying paths to the system clipboard, dragging files to other apps and running terminal commands can share information with the operating system or other programs. Clipboard sync, shell history and cloud backups follow their own settings.
+
+## Windows integration
+
+Folder defaults and the optional **Win+E** shortcut are separate choices. The installer and the installed app use per-user registry entries. FilePika saves previous folder and drive defaults so it can restore them.
+
+With **Win+E** enabled, a background process starts immediately and at sign-in. Its Windows keyboard hook checks for the shortcut locally. It does not log keystrokes or transmit keyboard input. Closing the app window leaves the listener running. Select **Settings → Windows → Win+E → Explorer** to stop it and remove its startup entry. Uninstalling also removes the listener and restores folder defaults that FilePika still controls.
+
+For questions without personal information, use [GitHub Issues](https://github.com/ImanFallahzadeh/FilePika/issues). If you discover unintended data exposure, [report it privately](SECURITY.md).
