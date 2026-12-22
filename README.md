@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://filepika.space"><strong>Try the web preview</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/ImanFallahzadeh/FilePika/wiki"><strong>Wiki</strong></a> &nbsp; · &nbsp;
   <a href="#run-from-source">Run from source</a> &nbsp; · &nbsp;
   <a href="#keyboard-guide">Keyboard guide</a> &nbsp; · &nbsp;
   <a href="https://github.com/ImanFallahzadeh/FilePika/issues">Report an issue</a>
