@@ -126,9 +126,33 @@ impl Workspace {
                         let hint = if active.is_none() {
                             "Folders and drives have different settings. Select a mode to apply it to both."
                         } else {
-                            "Default includes the menu. Win+E and system folders stay with Explorer."
+                            "Default includes the menu. System folders stay with Explorer."
                         };
                         body = body.child(div().text_sm().child(hint));
+                        match windows_shell::shortcut::enabled() {
+                            Ok(enabled) => {
+                                let mut shortcut = row("Win+E · Start listener at sign-in");
+                                for (id, label, on) in [
+                                    ("win-e-off", "Explorer", false),
+                                    ("win-e-on", "FilePika", true),
+                                ] {
+                                    shortcut = shortcut.child(
+                                        chip(id, enabled == on, t).child(label).on_click(
+                                            cx.listener(move |s, _, _, cx| {
+                                                if let Some(panel) = &mut s.preferences {
+                                                    panel.error = windows_shell::shortcut::set(on)
+                                                        .err()
+                                                        .map(|e| e.to_string());
+                                                }
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    );
+                                }
+                                body = body.child(shortcut);
+                            }
+                            Err(e) => body = body.child(div().text_sm().child(e.to_string())),
+                        }
                     }
                     Err(e) => body = body.child(div().text_sm().child(e.to_string())),
                 }
@@ -506,6 +530,7 @@ mod tests {
         click(cx, "settings");
         click(cx, "windows");
         assert!(cx.debug_bounds("shell-default").is_none());
+        assert!(cx.debug_bounds("win-e-on").is_none());
         assert!(cx.debug_bounds("defaults").is_none());
         click(cx, "settings-done");
     }

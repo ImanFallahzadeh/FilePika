@@ -25,6 +25,9 @@ Var Menu
 Var Mode
 Var WantDesktop
 Var WantStart
+Var WinEBox
+Var WantWinE
+Var HadWinE
 
 Page custom Options SaveOptions
 !insertmacro MUI_PAGE_INSTFILES
@@ -40,6 +43,12 @@ Function .onInit
     Abort
   ${EndIf}
   StrCpy $WantStart ${BST_CHECKED}
+  SetRegView 64
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "FilePika Win+E"
+  ${If} $0 == '"$LOCALAPPDATA\Programs\FilePika\filepika.exe" --win-e-listen'
+    StrCpy $HadWinE ${BST_CHECKED}
+    StrCpy $WantWinE ${BST_CHECKED}
+  ${EndIf}
 FunctionEnd
 
 Function Options
@@ -63,12 +72,16 @@ Function Options
   Pop $Menu
   ${NSD_CreateRadioButton} 8u 87u 94% 13u "Make FilePika the default for folders and drives and add the menu"
   Pop $DefaultHandler
-  ${NSD_CreateLabel} 0 117u 100% 24u "Change this later in Settings > Windows. Explorer still handles Win+E and system folders."
-  Pop $0
+  ${NSD_CreateCheckbox} 0 114u 100% 22u "Open FilePika with Win+E (start a background listener at sign-in)"
+  Pop $WinEBox
+  ${If} $WantWinE == ${BST_CHECKED}
+    ${NSD_Check} $WinEBox
+  ${EndIf}
   nsDialogs::Show
 FunctionEnd
 
 Function SaveOptions
+  ${NSD_GetState} $WinEBox $WantWinE
   ${NSD_GetState} $DesktopBox $WantDesktop
   ${NSD_GetState} $StartBox $WantStart
   ${NSD_GetState} $Menu $0
@@ -85,6 +98,11 @@ Section
   SetRegView 64
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\FilePika"
   SetOutPath "$INSTDIR"
+  ${If} $HadWinE == ${BST_CHECKED}
+    ${If} ${FileExists} "$INSTDIR\filepika.exe"
+      ExecWait '"$INSTDIR\filepika.exe" --win-e-pause' $0
+    ${EndIf}
+  ${EndIf}
   File /oname=filepika.exe "${BINARY}"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -112,6 +130,16 @@ Section
       MessageBox MB_OK|MB_ICONEXCLAMATION "Installed FilePika, but Windows integration failed. Try Settings > Windows." /SD IDOK
       SetErrorLevel 1
     ${EndIf}
+  ${EndIf}
+  StrCpy $0 0
+  ${If} $WantWinE == ${BST_CHECKED}
+    ExecWait '"$INSTDIR\filepika.exe" --win-e-on' $0
+  ${ElseIf} $HadWinE == ${BST_CHECKED}
+    ExecWait '"$INSTDIR\filepika.exe" --win-e-off' $0
+  ${EndIf}
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Win+E could not be configured. Try Settings > Windows." /SD IDOK
+    SetErrorLevel 1
   ${EndIf}
 SectionEnd
 

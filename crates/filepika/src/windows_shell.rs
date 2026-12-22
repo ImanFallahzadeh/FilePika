@@ -1,6 +1,7 @@
 use std::{env, ffi::OsString, io, path::Path};
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 use winreg::{HKCU, RegKey, transaction::Transaction};
+pub mod shortcut;
 
 const VERB: &str = "FilePika.Open";
 const CLASSES: [&str; 2] = [
@@ -134,10 +135,18 @@ pub fn installer_action() {
     {
         Some("--shell-default") => Mode::Default,
         Some("--shell-menu") => Mode::Menu,
-        Some("--shell-remove") => Mode::Off,
+        Some("--shell-remove") => finish(shortcut::set(false).and_then(|_| apply(Mode::Off))),
+        Some("--win-e-on") => finish(shortcut::set(true)),
+        Some("--win-e-off") => finish(shortcut::set(false)),
+        Some("--win-e-pause") => finish(shortcut::pause()),
+        Some("--win-e-listen") => finish(shortcut::listen()),
         _ => return,
     };
-    std::process::exit(if apply(mode).is_ok() { 0 } else { 1 })
+    finish(apply(mode))
+}
+
+fn finish(result: io::Result<()>) -> ! {
+    std::process::exit(if result.is_ok() { 0 } else { 1 })
 }
 
 #[cfg(test)]

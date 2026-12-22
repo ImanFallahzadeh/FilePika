@@ -46,7 +46,9 @@ Use **Settings → Windows** in the installed copy to switch modes.
 | Right-click | Add **Open in FilePika** for folders and drives. On Windows 11, look under **Show more options**. |
 | Default | Also request FilePika as the default shell action for filesystem folders and drives. |
 
-Explorer still manages the desktop, taskbar, Win+E and virtual folders. Apps that explicitly launch Explorer can bypass these settings. Uninstall through **Settings → Apps → Installed apps** to restore associations before removing the executable. Preferences and update backups remain on disk.
+**Win+E** is a separate opt-in. Check **Open FilePika with Win+E** in Setup or choose **Settings → Windows → Win+E → FilePika**. A background FilePika process starts immediately and at sign-in so the shortcut works even after closing the last window. It checks for Win+E without recording keystrokes. Each press opens one window using your startup folder. Choose **Explorer** on the same row to stop the listener and remove its startup entry. If Windows has disabled the startup entry, re-enable **FilePika Win+E** in Startup apps.
+
+Explorer still manages the desktop, taskbar and virtual folders. Apps that explicitly launch Explorer can bypass folder defaults. Uninstall through **Settings → Apps → Installed apps** to restore associations and stop the shortcut listener before removing the executable. Preferences and update backups remain on disk.
 
 To build the installer locally from PowerShell, run `cargo build --release --locked -p filepika` followed by `./packaging/windows/package.ps1`. The script verifies a pinned NSIS download and writes the installer to `target/release`.
 

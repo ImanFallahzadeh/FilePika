@@ -112,11 +112,23 @@ jobs:
           }
           Invoke-SetupStep ./out/FilePika-Windows-x64-Setup.exe /S
           if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          function Test-ShortcutStartup {
+            (Get-ItemPropertyValue $run 'FilePika Win+E' -ErrorAction SilentlyContinue) -eq ('"' + $dir + '\filepika.exe" --win-e-listen')
+          }
+          if (Test-ShortcutStartup) { throw 'Silent install changed Win+E' }
+          # Wait only for the configuration command, not its resident child.
+          foreach ($action in '--win-e-on','--win-e-off','--win-e-on') {
+            $config = Start-Process "$dir\filepika.exe" -ArgumentList $action -PassThru -WindowStyle Hidden
+            if (!$config.WaitForExit(10000) -or $config.ExitCode) { throw "$action failed" }
+            if ((Test-ShortcutStartup) -ne ($action -eq '--win-e-on')) { throw 'Incorrect Win+E startup entry' }
+          }
           Invoke-SetupStep "$dir\filepika.exe" --shell-default
           foreach ($class in 'Directory','Drive') {
             if ((Get-Item "HKCU:\Software\Classes\$class\shell").GetValue('') -ne 'FilePika.Open') { throw "Missing $class verb" }
           }
           Invoke-SetupStep "$dir\Uninstall.exe" /S
+          if (Test-ShortcutStartup) { throw 'Win+E startup cleanup failed' }
           if ((Test-Path "$dir\filepika.exe") -or (Test-Path $key)) { throw 'Uninstall failed' }
           foreach ($class in 'Directory','Drive') {
             $shell = "HKCU:\Software\Classes\$class\shell"
