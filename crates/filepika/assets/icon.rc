@@ -1,1 +1,30 @@
 1 ICON "assets/filepika.ico"
+
+1 VERSIONINFO
+FILEVERSION @NUMERIC_VERSION@,0
+PRODUCTVERSION @NUMERIC_VERSION@,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x40004L
+FILETYPE 1
+FILESUBTYPE 0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Iman Fallahzadeh\0"
+      VALUE "FileDescription", "FilePika File Manager\0"
+      VALUE "FileVersion", "@VERSION@\0"
+      VALUE "InternalName", "filepika\0"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Iman Fallahzadeh\0"
+      VALUE "OriginalFilename", "filepika.exe\0"
+      VALUE "ProductName", "FilePika\0"
+      VALUE "ProductVersion", "@VERSION@\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

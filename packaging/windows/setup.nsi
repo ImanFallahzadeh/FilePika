@@ -13,10 +13,15 @@ InstallDir "$LOCALAPPDATA\Programs\FilePika"
 !define MUI_ICON "..\..\crates\filepika\assets\filepika.ico"
 !define MUI_UNICON "${MUI_ICON}"
 VIProductVersion "${VERSION}.0"
+VIFileVersion "${VERSION}.0"
+VIAddVersionKey "CompanyName" "Iman Fallahzadeh"
 VIAddVersionKey "ProductName" "FilePika"
+VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "FilePika Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "FilePika contributors"
+VIAddVersionKey "InternalName" "FilePika Setup"
+VIAddVersionKey "OriginalFilename" "FilePika-Windows-x64-Setup.exe"
+VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 Iman Fallahzadeh"
 
 Var DesktopBox
 Var StartBox
@@ -104,10 +109,15 @@ Section
     ${EndIf}
   ${EndIf}
   File /oname=filepika.exe "${BINARY}"
+  File "..\..\LICENSE"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "FilePika"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${KEY}" "Publisher" "Iman Fallahzadeh"
+  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${KEY}" "URLInfoAbout" "https://filepika.space/"
+  WriteRegStr HKCU "${KEY}" "HelpLink" "https://github.com/ImanFallahzadeh/FilePika/wiki"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\filepika.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
@@ -171,6 +181,7 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\FilePika.lnk"
   ${EndIf}
   DeleteRegKey HKCU "${KEY}"
+  Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

@@ -6,6 +6,18 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
 $exe = (Resolve-Path -LiteralPath $Binary).Path
+function Assert-FilePikaMetadata([string]$Path, [string]$OriginalName) {
+    $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+    if ($info.ProductName -cne 'FilePika' -or $info.CompanyName -cne 'Iman Fallahzadeh' -or
+        $info.ProductVersion -cne $Version -or $info.FileVersion -cne $Version -or
+        $info.ProductVersionRaw.ToString() -ne "$Version.0" -or
+        $info.FileVersionRaw.ToString() -ne "$Version.0" -or
+        $info.OriginalFilename -cne $OriginalName -or !$info.InternalName -or
+        !$info.FileDescription -or !$info.LegalCopyright) {
+        throw "Unexpected FilePika product metadata in $Path (expected $Version)"
+    }
+}
+Assert-FilePikaMetadata $exe 'filepika.exe'
 $out = (New-Item -Force -ItemType Directory -Path $OutputDir).FullName
 $setup = Join-Path $out 'FilePika-Windows-x64-Setup.exe'
 $archive = Join-Path $PSScriptRoot '../../target/nsis-3.13.zip'
@@ -19,4 +31,5 @@ $tools = Join-Path $PSScriptRoot '../../target/installer-tools'
 Expand-Archive -LiteralPath $archive -DestinationPath $tools -Force
 & "$tools/nsis-3.13/makensis.exe" /V2 "/DVERSION=$Version" "/DBINARY=$exe" "/DOUTPUT=$setup" "$PSScriptRoot/setup.nsi"
 if ($LASTEXITCODE) { throw 'NSIS packaging failed' }
+Assert-FilePikaMetadata $setup 'FilePika-Windows-x64-Setup.exe'
 Get-Item $setup
