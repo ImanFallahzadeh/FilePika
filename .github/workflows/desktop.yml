@@ -98,6 +98,42 @@ jobs:
               tar -czf out/FilePika-Linux-x64.tar.gz FilePika
               ;;
           esac
+      - name: Build and smoke-test the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./packaging/windows/package.ps1 -Binary out/FilePika-Windows-x64.exe -Version $env:VERSION -OutputDir out
+          $dir = "$env:LOCALAPPDATA\Programs\FilePika"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FilePika'
+          if ((Test-Path $dir) -or (Test-Path $key)) { throw 'Expected a clean runner' }
+          function Invoke-SetupStep($file, $arguments) {
+            $process = Start-Process -FilePath $file -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+            if ($process.ExitCode) { throw "$file failed with $($process.ExitCode)" }
+          }
+          Invoke-SetupStep ./out/FilePika-Windows-x64-Setup.exe /S
+          if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          function Test-ShortcutStartup {
+            (Get-ItemPropertyValue $run 'FilePika Win+E' -ErrorAction SilentlyContinue) -eq ('"' + $dir + '\filepika.exe" --win-e-listen')
+          }
+          if (Test-ShortcutStartup) { throw 'Silent install changed Win+E' }
+          # Wait only for the configuration command, not its resident child.
+          foreach ($action in '--win-e-on','--win-e-off','--win-e-on') {
+            $config = Start-Process "$dir\filepika.exe" -ArgumentList $action -PassThru -WindowStyle Hidden
+            if (!$config.WaitForExit(10000) -or $config.ExitCode) { throw "$action failed" }
+            if ((Test-ShortcutStartup) -ne ($action -eq '--win-e-on')) { throw 'Incorrect Win+E startup entry' }
+          }
+          Invoke-SetupStep "$dir\filepika.exe" --shell-default
+          foreach ($class in 'Directory','Drive') {
+            if ((Get-Item "HKCU:\Software\Classes\$class\shell").GetValue('') -ne 'FilePika.Open') { throw "Missing $class verb" }
+          }
+          Invoke-SetupStep "$dir\Uninstall.exe" /S
+          if (Test-ShortcutStartup) { throw 'Win+E startup cleanup failed' }
+          if ((Test-Path "$dir\filepika.exe") -or (Test-Path $key)) { throw 'Uninstall failed' }
+          foreach ($class in 'Directory','Drive') {
+            $shell = "HKCU:\Software\Classes\$class\shell"
+            if ((Test-Path "$shell\FilePika.Open") -or ((Get-Item $shell).GetValue('') -eq 'FilePika.Open')) { throw 'Shell cleanup failed' }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: FilePika-${{ matrix.name }}
@@ -126,7 +162,7 @@ jobs:
           TAG: v${{ needs.version.outputs.number }}
         shell: bash
         run: |
-          files=(FilePika-Windows-x64.exe FilePika-Linux-x64.tar.gz
+          files=(FilePika-Windows-x64.exe FilePika-Windows-x64-Setup.exe FilePika-Linux-x64.tar.gz
                  FilePika-macOS-Apple-Silicon.zip FilePika-macOS-Intel.zip)
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
