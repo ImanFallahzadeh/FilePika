@@ -2,7 +2,9 @@ pub mod analysis;
 pub mod archive;
 pub mod automation;
 pub mod conflict;
+pub mod encryption;
 pub mod network;
+pub mod plugins;
 pub mod sync;
 use renamore::rename_exclusive;
 use std::{

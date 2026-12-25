@@ -209,6 +209,8 @@ impl Workspace {
                             || ops.organize.is_some()
                             || ops.comparison.is_some()
                             || ops.network.is_some()
+                            || ops.encryption.is_some()
+                            || ops.plugins.is_some()
                             || ops.archive.is_some()
                             || ops.analysis.is_some()
                             || ops.palette.is_some()

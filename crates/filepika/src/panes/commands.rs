@@ -8,10 +8,12 @@ mod bulk;
 mod compare;
 mod conflict;
 mod console;
+mod encryption;
 mod instant;
 mod network;
 mod organize;
 mod palette;
+mod plugins;
 mod properties;
 mod queue;
 mod terminal;
@@ -34,6 +36,8 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
+    encryption: Option<encryption::Dialog>,
+    plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
     rules: Option<rules::Panel>,
     watches: Vec<rules::ActiveRule>,
@@ -213,6 +217,18 @@ impl Workspace {
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
+            return;
+        }
+        if self.ops.encryption.is_some() {
+            self.encryption_key(e, cx);
+            return;
+        }
+        if self.ops.plugins.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" {
+                self.ops.plugins = None;
+                cx.notify();
+            }
             return;
         }
         if self.ops.activity.is_some() || self.ops.rules.is_some() {
@@ -609,6 +625,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.ops.network.is_some()
+            || self.ops.encryption.is_some()
+            || self.ops.plugins.is_some()
             || self.ops.archive.is_some()
             || archive_source(&parent, cx).is_some()
         {
@@ -637,6 +655,8 @@ impl Workspace {
     ) {
         if (self.ops.running.is_some() && !self.ops.queue.active())
             || self.ops.prompt.is_some()
+            || self.ops.encryption.is_some()
+            || self.ops.plugins.is_some()
             || self.ops.activity.is_some()
             || self.ops.rules.is_some()
             || self.ops.organize.is_some()
@@ -1100,6 +1120,17 @@ impl Workspace {
                 options.push(("Extract to…", "", None));
             }
             options.push(("Compress…", "ZIP / 7z", None));
+            let encrypted = count == 1 && !folder && encryption::is_age(&tab.selected_paths()[0]);
+            options.push((
+                if encrypted {
+                    "Decrypt…"
+                } else {
+                    "Encrypt…"
+                },
+                "age",
+                None,
+            ));
+            options.push(("Plugins…", "", None));
         }
         let size = window.viewport_size();
         let height = ((f32::from(size.height) - 24.) / options.len() as f32).clamp(20., 34.);
@@ -1150,6 +1181,14 @@ impl Workspace {
                         cx.notify();
                         if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
                             s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "Plugins…" {
+                            s.open_plugins(cx);
+                            return;
+                        }
+                        if matches!(label, "Encrypt…" | "Decrypt…") {
+                            s.open_encryption(cx);
                             return;
                         }
                         if label == "Open in Terminal" {
@@ -1383,6 +1422,12 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(d) = &self.ops.encryption {
+            return Some(d.card(t, cx));
+        }
+        if let Some(d) = &self.ops.plugins {
+            return Some(d.card(t, cx));
         }
         if let Some(filter) = &self.ops.activity {
             return Some(self.activity_card(filter, t, cx));

@@ -19,6 +19,8 @@ enum PaletteAction {
     Search,
     InstantSearch,
     Activity,
+    Plugins,
+    Encryption,
     Automation,
     Choose,
     Parent,
@@ -131,6 +133,7 @@ impl Workspace {
             add("Copy selection", "Ctrl+C", File(Command::Copy));
         }
         if writable {
+            add("Plugins…", "", Plugins);
             add("New folder…", "Ctrl+Shift+N", File(Command::New));
             add("Paste here", "Ctrl+V", File(Command::Paste));
             add("Toggle bookmark", "Ctrl+D", Bookmark);
@@ -138,6 +141,18 @@ impl Workspace {
             if count > 0 {
                 add("Cut selection", "Ctrl+X", File(Command::Cut));
                 add("Move selection to trash…", "Delete", File(Command::Trash));
+                let encrypted = count == 1
+                    && !tab.selected_entries()[0].folder
+                    && encryption::is_age(&tab.selected_entries()[0].path);
+                add(
+                    if encrypted {
+                        "Decrypt age file…"
+                    } else {
+                        "Encrypt selection…"
+                    },
+                    "",
+                    Encryption,
+                );
                 add("Compress to ZIP or 7z…", "", Archive("Compress…"));
             }
             if count > 1 {
@@ -164,6 +179,8 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Plugins => self.open_plugins(cx),
+            Encryption => self.open_encryption(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
             InstantSearch => self.open_instant(cx),

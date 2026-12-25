@@ -15,6 +15,12 @@ FilePika reads directory listings and file metadata to display folders. Previews
 
 The JSON files are plain text and the SQLite cache is unencrypted. On Windows the configuration directory is under `%APPDATA%` and the local data and cache directories are under `%LOCALAPPDATA%`. To remove all records, close FilePika and delete the listed JSON files and the InstantSearch cache directory. The Windows uninstaller leaves user data and versioned update backups in place.
 
+### Encryption and plugins
+
+Encryption runs locally and leaves the original items in place. FilePika does not save encryption passphrases in settings or history. If you paste a passphrase, it may remain in the system clipboard or clipboard history. Output names can reveal the original filename and may appear in the local search index. Decryption stages plaintext in a temporary file beside the input before publishing the result. An abnormal shutdown may leave temporary data behind.
+
+Custom plugin expressions live in `FilePika/plugins` under your configuration directory. Remove a script there and reopen the plugin panel to uninstall it. Previews pass the selected names, sizes, folder flags and selection positions to the local script engine. Approved plugin renames use the normal file operation history preference.
+
 ## When information leaves your device
 
 - **Updates.** Standalone release builds contact GitHub over HTTPS at startup to check the latest release. GitHub receives the connection IP address and a user agent containing the FilePika version. The check does not include file paths, searches or file contents. Turn off **Settings → Updates → Check on startup** to check only on request. Installing an update downloads the platform package from GitHub and its delivery infrastructure. See [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). MSIX installations skip these GitHub checks. Microsoft Store handles updates for Store installations under the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).

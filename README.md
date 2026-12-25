@@ -233,6 +233,39 @@ Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selectio
 - **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
 - **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
 
+## File encryption
+
+Select a local file, folder or group and choose **Encrypt…** from the context menu or **Encrypt selection** in the command palette. Enter a unique passphrase of at least 12 characters, use Tab to confirm it, and check the output name. FilePika keeps the originals and refuses to overwrite an existing output.
+
+| Selection | Encrypted output | After **Decrypt…** |
+| --- | --- | --- |
+| `notes.txt` | `notes.txt.age` | `notes.decrypted.txt` |
+| Folder `Work` | `Work.tar.age` | `Work.decrypted.tar` |
+| Multiple items | `<first item>.tar.age` | `<first item>.decrypted.tar` |
+
+Output goes beside the first selected item. For bundles, open the decrypted TAR with FilePika to browse or extract it. The TAR preserves names, directories and contents, including hidden files. Links and special files are rejected. Original permissions and timestamps are not preserved.
+
+FilePika uses the [age Rust library](https://docs.rs/age/0.13.0/age/) in binary passphrase mode. Public-key recipients and armored text are unsupported. The output filename is visible. Keep your passphrase separately, as FilePika has no recovery key. Encryption does not erase plaintext originals. Decryption creates plaintext on disk. Press Esc to cancel a transfer. Key derivation can take time to finish before cancellation takes effect.
+
+## Plugins
+
+Select local items and open **Plugins…** from the context menu or command palette. **Summary** reports item names and sizes. **Numbered** previews numbered filenames. Review every proposed name before clicking **Apply renames**. Use **Ctrl+Z** to undo the batch.
+
+Choose **Open plugins folder** to open `FilePika/plugins` under your configuration directory in a new tab. Add a trusted UTF-8 [Rhai expression](https://rhai.rs/book/) and reopen the panel. FilePika reads scripts during discovery and runs a preview only when you select a plugin.
+
+| Filename suffix | Return value per item | Example |
+| --- | --- | --- |
+| `.report.rhai` | One line of text | [Summary](plugins/Summary.report.rhai) |
+| `.rename.rhai` | A single filename including its extension | [Numbered](plugins/Numbered.rename.rhai) |
+
+A plugin receives `name`, `index` (starting at 1), `folder` (boolean) and `bytes` (−1 if unknown). For example, save this expression in `Prefix.rename.rhai` to prefix file names while leaving folders unchanged.
+
+```rhai
+if folder { name } else { "Reviewed-" + name }
+```
+
+Plugins have no FilePika API for reading file contents, running shell commands or making network requests. Module imports, dynamic evaluation and loops are disabled. Limits include 64 custom plugins, 16 KiB per script, 1,000 items per selection and 5,000 operations per item. Scripts run in the app process. Review their source before installing.
+
 ## Archives
 
 | Action | How to use it |
