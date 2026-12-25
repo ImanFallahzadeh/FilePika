@@ -239,7 +239,9 @@ Select a local file in list or grid view and press **Space**. You can also choos
 
 Image rotation and zoom affect the preview only. Password-protected PDFs require a separate reader. Built-in audio decoding covers common formats such as MP3, WAV, FLAC and Ogg Vorbis.
 
-**Video setup** requires both `ffmpeg` and `ffprobe` on PATH. Install them from a trusted [FFmpeg distribution](https://ffmpeg.org/download.html) and restart FilePika. On macOS, the viewer also checks the Homebrew bin directories. Video is decoded into a 960 × 540 preview at 24 fps with a stereo audio track when available. FilePika does not bundle FFmpeg.
+**Video setup** — Choose **Media** for offline video previews with FFmpeg and FFprobe included, or **Standard** for a smaller download. Updates preserve this choice. Standard requires both `ffmpeg` and `ffprobe` on PATH. Install them from a trusted [FFmpeg distribution](https://ffmpeg.org/download.html) and restart FilePika. On macOS, the viewer also checks the Homebrew bin directories. Video is decoded into a 960 × 540 preview at 24 fps with a stereo audio track when available.
+
+Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2.1 or later. The release includes the unmodified source archive, FFmpeg-LICENSE.txt and build-ffmpeg.sh. Codec support varies by build. To rebuild Media on the target architecture, run `bash packaging/build-ffmpeg.sh` (MINGW64 on Windows), set `FILEPIKA_MEDIA_DIR` to the absolute native path of `target/media`, then build FilePika normally. Unset it to build Standard.
 
 ## System clipboard and native drag and drop
 

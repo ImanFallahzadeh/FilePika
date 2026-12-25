@@ -150,19 +150,10 @@ const HEIGHT: u32 = 540;
 const FPS: f64 = 24.;
 const FRAME: usize = (WIDTH * HEIGHT * 4) as usize;
 
-fn tool(name: &str) -> Result<Command, String> {
-    let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .chain(
-            ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
-                .map(PathBuf::from)
-                .into_iter()
-                .filter(|_| cfg!(unix)),
-        )
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(&exe))
-        .find(|p| p.is_file())
-        .ok_or("Install FFmpeg and FFprobe on PATH to preview videos.")?;
+use crate::media_tools::Tools;
+
+fn tool(tools: &Tools, name: &str) -> Result<Command, String> {
+    let path = tools.path(name)?;
     let mut cmd = Command::new(path);
     #[cfg(windows)]
     {
@@ -191,9 +182,9 @@ impl Drop for Process {
     }
 }
 
-fn probe(path: &Path, tx: &Updates) -> Result<(f64, bool), String> {
+fn probe(tools: &Tools, path: &Path, tx: &Updates) -> Result<(f64, bool), String> {
     let mut child = Process(
-        tool("ffprobe")?
+        tool(tools, "ffprobe")?
             .args([
                 "-show_entries",
                 "format=duration:stream=codec_type",
@@ -233,8 +224,8 @@ struct Pipe {
     chunks: Receiver<Vec<u8>>,
 }
 impl Pipe {
-    fn open(path: &Path, offset: f64, video: bool) -> Result<Self, String> {
-        let mut cmd = tool("ffmpeg")?;
+    fn open(tools: &Tools, path: &Path, offset: f64, video: bool) -> Result<Self, String> {
+        let mut cmd = tool(tools, "ffmpeg")?;
         cmd.args(["-nostdin", "-ss", &format!("{offset:.4}"), "-i"])
             .arg(path)
             .args(["-sn", "-dn"]);
@@ -277,7 +268,8 @@ impl Pipe {
 }
 
 fn play_video(path: &Path, rx: Receiver<Action>, tx: &Updates) -> Result<(), String> {
-    let (duration, audio) = probe(path, tx)?;
+    let tools = Tools::new().map_err(|e| e.to_string())?;
+    let (duration, audio) = probe(&tools, path, tx)?;
     let mut state = State {
         duration,
         volume: 80,
@@ -286,7 +278,7 @@ fn play_video(path: &Path, rx: Receiver<Action>, tx: &Updates) -> Result<(), Str
     let mut ended = false;
     'seek: loop {
         let offset = state.position;
-        let video = Pipe::open(path, offset, true)?;
+        let video = Pipe::open(&tools, path, offset, true)?;
         let mut sound = None;
         let mut audio_failed = false;
         let mut frames = 0u64;
@@ -330,7 +322,7 @@ fn play_video(path: &Path, rx: Receiver<Action>, tx: &Updates) -> Result<(), Str
             if state.playing && audio && frames > 0 && !audio_failed {
                 if sound.is_none() {
                     match output(state.volume)
-                        .and_then(|device| Ok((device, Pipe::open(path, offset, false)?)))
+                        .and_then(|device| Ok((device, Pipe::open(&tools, path, offset, false)?)))
                     {
                         Ok(pair) => {
                             sound = Some(pair);
@@ -430,7 +422,7 @@ fn play_video(path: &Path, rx: Receiver<Action>, tx: &Updates) -> Result<(), Str
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, FRAME, Pipe, State, decode, probe, start, tool};
+    use super::{Action, FRAME, Pipe, State, Tools, decode, probe, start, tool};
     use std::{fs, time::Duration};
 
     #[test]
@@ -472,7 +464,8 @@ mod tests {
     fn video_with_silent_track() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("video sample.mp4");
-        let exe = tool("ffmpeg").unwrap();
+        let tools = Tools::new().unwrap();
+        let exe = tool(&tools, "ffmpeg").unwrap();
         let ok = std::process::Command::new(exe.get_program())
             .args([
                 "-v",
@@ -497,13 +490,13 @@ mod tests {
             .unwrap();
         assert!(ok.success());
         let (tx, _rx) = async_channel::bounded(2);
-        let (duration, audio) = probe(&path, &tx).unwrap();
+        let (duration, audio) = probe(&tools, &path, &tx).unwrap();
         assert!(duration >= 1.9 && audio);
-        let frames = Pipe::open(&path, 0.5, true).unwrap();
+        let frames = Pipe::open(&tools, &path, 0.5, true).unwrap();
         let frame = frames.chunks.recv_timeout(Duration::from_secs(8)).unwrap();
         assert_eq!(frame.len(), FRAME);
         assert!(frame[2] > 200 && frame[0] < 30);
-        let samples = Pipe::open(&path, 0., false).unwrap();
+        let samples = Pipe::open(&tools, &path, 0., false).unwrap();
         assert_eq!(
             samples
                 .chunks

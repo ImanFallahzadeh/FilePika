@@ -42,12 +42,35 @@ pub fn official() -> bool {
 }
 
 fn platform() -> io::Result<&'static str> {
-    match (env::consts::OS, env::consts::ARCH) {
-        ("windows", "x86_64") => Ok("FilePika-Windows-x64.exe"),
-        ("linux", "x86_64") => Ok("FilePika-Linux-x64.tar.gz"),
-        ("macos", "aarch64") => Ok("FilePika-macOS-Apple-Silicon.zip"),
-        ("macos", "x86_64") => Ok("FilePika-macOS-Intel.zip"),
+    asset_for(env::consts::OS, env::consts::ARCH, cfg!(bundled_media))
+}
+
+fn asset_for(os: &str, arch: &str, media: bool) -> io::Result<&'static str> {
+    match (os, arch, media) {
+        ("windows", "x86_64", false) => Ok("FilePika-Windows-x64.exe"),
+        ("windows", "x86_64", true) => Ok("FilePika-Windows-x64-Media.exe"),
+        ("linux", "x86_64", false) => Ok("FilePika-Linux-x64.tar.gz"),
+        ("linux", "x86_64", true) => Ok("FilePika-Linux-x64-Media.tar.gz"),
+        ("macos", "aarch64", false) => Ok("FilePika-macOS-Apple-Silicon.zip"),
+        ("macos", "aarch64", true) => Ok("FilePika-macOS-Apple-Silicon-Media.zip"),
+        ("macos", "x86_64", false) => Ok("FilePika-macOS-Intel.zip"),
+        ("macos", "x86_64", true) => Ok("FilePika-macOS-Intel-Media.zip"),
         _ => Err(io::Error::other("No release for this platform.")),
+    }
+}
+
+#[test]
+fn updates_keep_the_download_edition() {
+    for (os, arch) in [
+        ("windows", "x86_64"),
+        ("linux", "x86_64"),
+        ("macos", "aarch64"),
+        ("macos", "x86_64"),
+    ] {
+        let standard = asset_for(os, arch, false).unwrap();
+        let media = asset_for(os, arch, true).unwrap();
+        assert!(!standard.contains("-Media"));
+        assert_eq!(media.replace("-Media", ""), standard);
     }
 }
 

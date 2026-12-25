@@ -17,7 +17,7 @@ The JSON files are plain text and the SQLite cache is unencrypted. On Windows th
 
 ### Quick Look
 
-Quick Look reads the selected file on your device. Images, PDFs, audio and code are decoded in the application. For video, FilePika starts local FFprobe and FFmpeg processes with the selected path and receives decoded video and audio through pipes. The path may be visible to other local process-monitoring tools. Quick Look does not save playback positions or edit source files.
+Quick Look reads the selected file on your device. Images, PDFs, audio and code are decoded in the application. For video, FilePika starts local FFprobe and FFmpeg processes with the selected path and receives decoded video and audio through pipes. Media extracts its bundled tools into a temporary directory in the user cache for each video preview and removes it on normal close. The path may be visible to other local process-monitoring tools. Quick Look does not save playback positions or edit source files.
 
 ### Encryption and plugins
 
