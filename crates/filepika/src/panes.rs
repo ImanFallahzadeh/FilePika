@@ -1,8 +1,11 @@
 use super::*;
 mod commands;
+mod dashboard;
 mod preferences;
+mod session;
 
 pub(super) enum PaneEvent {
+    ThisPc,
     Archive(PathBuf),
     Network,
     Settings,
@@ -28,6 +31,7 @@ pub(super) struct Workspace {
     panes: Vec<Entity<Browser>>,
     active: usize,
     split: bool,
+    dashboard: bool,
 }
 
 impl Workspace {
@@ -39,6 +43,7 @@ impl Workspace {
             panes: Vec::new(),
             active: 0,
             split: false,
+            dashboard: false,
         };
         workspace.add_pane(path, window, cx);
         if crate::updater::official() && !cx.global::<Settings>().disable_updates {
@@ -72,6 +77,11 @@ impl Workspace {
             return;
         };
         match event {
+            PaneEvent::ThisPc => {
+                self.dashboard = true;
+                source.update(cx, |b, cx| b.scan_drives(cx));
+                cx.notify();
+            }
             PaneEvent::Network => self.open_network(cx),
             PaneEvent::Settings => self.open_preferences(cx),
             PaneEvent::Archive(path) => {
@@ -192,6 +202,9 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(Self::operation_keys))
             .child(self.command_bar(palette, cx))
             .child(self.content(cx))
+            .when(self.dashboard, |el| {
+                el.child(self.dashboard_card(palette, cx))
+            })
             .when_some(self.context_menu(window, palette, cx), |el, menu| {
                 el.child(menu)
             })

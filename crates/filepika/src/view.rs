@@ -1,5 +1,7 @@
 use super::*;
 use theme::{Palette, Theme};
+mod navigation;
+pub(super) use navigation::Tree;
 const SUN: &str = "M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.5 6.5M17.5 17.5L19 19M19 5L17.5 6.5M5 19L6.5 17.5";
 const MOON: &str = "M21 14A9 9 0 0 1 10 3A9 9 0 1 0 21 14Z";
 const BOOKMARK: &str = "M6 4Q6 3 7 3H17Q18 3 18 4V21L12 16L6 21Z";
@@ -7,7 +9,7 @@ const STAR: &str = "M12 3L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z";
 const CLOCK: &str = "M3 12A9 9 0 1 0 12 3A9 9 0 0 0 3 12M12 7V12L16 14";
 const SEARCH: &str = "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L21 21";
 const EYE: &str = "M2 12Q12 -2 22 12Q12 26 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12";
-fn icon(path: &str, color: u32) -> Svg {
+pub(super) fn icon(path: &str, color: u32) -> Svg {
     let data = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
     );
@@ -33,7 +35,7 @@ fn mascot() -> std::sync::Arc<RenderImage> {
 fn row() -> Div {
     div().flex().items_center().gap_2()
 }
-fn control(t: Palette, id: &'static str) -> Stateful<Div> {
+pub(super) fn control(t: Palette, id: &'static str) -> Stateful<Div> {
     row()
         .id(id)
         .debug_selector(|| id.to_string())
@@ -58,7 +60,7 @@ pub(super) fn bytes(n: u64) -> String {
 }
 const FOLDER: &str = "M2 7V5Q2 3 4 3H10L13 6H20Q22 6 22 8V19Q22 21 20 21H4Q2 21 2 19ZM2 10H22";
 const FILE: &str = "M5 2H14L20 8V22H5ZM14 2V8H20M9 13H16M9 17H14";
-const PLACE_ICONS: [&str; 8] = [
+pub(super) const PLACE_ICONS: [&str; 8] = [
     "M3 10L12 3L21 10V21H15V14H9V21H3Z",
     "M2 4H22V17H2ZM12 17V21M7 21H17",
     FILE,
@@ -69,7 +71,7 @@ const PLACE_ICONS: [&str; 8] = [
     "M2 14L5 4H19L22 14V20H2ZM2 14H22M6 17H7",
 ];
 
-const ICON_SCALES: [f32; 7] = [0.65, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0];
+pub(super) const ICON_SCALES: [f32; 7] = [0.65, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0];
 
 impl Browser {
     fn icon_scale(&self) -> f32 {
@@ -363,7 +365,6 @@ impl Browser {
         group
     }
 
-    #[cfg(windows)]
     fn drive_section(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let current = self.current().history.current();
         div()
@@ -381,21 +382,16 @@ impl Browser {
             .children(self.drives.iter().enumerate().map(|(i, drive)| {
                 let root = drive.root.clone();
                 let active = current.starts_with(&root);
-                row()
+                let card = row()
                     .id(("drive", i))
                     .debug_selector(move || format!("drive-{i}"))
-                    .px_2()
+                    .px_1()
                     .py_2()
                     .gap_2()
                     .rounded_md()
                     .cursor_pointer()
                     .hover(move |el| el.bg(rgb(t.hover)))
                     .when(active, |el| el.bg(rgb(t.active)))
-                    .child(
-                        icon("M3 12L6 5H18L21 12V19H3ZM3 12H21M6 16H8", t.accent)
-                            .size(px(17.))
-                            .flex_shrink_0(),
-                    )
                     .child(
                         div()
                             .min_w_0()
@@ -429,7 +425,15 @@ impl Browser {
                         } else {
                             s.visit(root.clone(), cx)
                         }
-                    }))
+                    }));
+                div()
+                    .child(
+                        row()
+                            .gap_1()
+                            .child(self.tree_toggle(&drive.root, t, cx))
+                            .child(card.flex_1().min_w_0()),
+                    )
+                    .child(self.tree_children(&drive.root, 0, t, cx))
             }))
     }
 
@@ -449,8 +453,14 @@ impl Browser {
             .when_some(cx.global::<Library>().warning.clone(), |el, message| {
                 el.child(div().text_color(rgb(t.error)).text_xs().child(message))
             });
-        #[cfg(windows)]
-        let places = places.child(self.drive_section(t, cx));
+        let places = places
+            .child(
+                control(t, "this-pc")
+                    .child(icon("M3 4H21V16H3ZM12 16V20M7 20H17", t.accent))
+                    .child("This PC")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::ThisPc))),
+            )
+            .child(self.drive_section(t, cx));
         let places = places
             .child(self.saved_section(Section::Favorites, t, cx))
             .child(self.saved_section(Section::Bookmarks, t, cx))

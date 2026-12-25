@@ -9,6 +9,7 @@ FilePika reads directory listings and file metadata to display folders. Previews
 | Local record | Contents | How to control it |
 | --- | --- | --- |
 | `FilePika/settings.json` in your user configuration directory | Appearance, startup folder choice, browsing preferences and update settings | Change these in Settings. Resetting defaults enables startup update checks and recent file recording again. |
+| `FilePika/session.json` in your user configuration directory | If you enable session restore, FilePika saves open folder paths, tab display options, and pane layout when you close a normal launch. | Turn off **Settings → Browsing → Restore tabs and panes** to remove the saved session. |
 | `FilePika/library.json` in your local application data directory | Favorites, bookmarks with paths and search terms, and up to 20 recent files | Remove individual shortcuts or choose **Clear** under Recent files. Turn off **Settings → Browsing → Record recent files** to stop adding entries. |
 
 These files are plain text. On Windows the parent directories are `%APPDATA%` and `%LOCALAPPDATA%`, respectively. Turning off recording leaves existing entries intact. To remove both records, close FilePika and delete the two JSON files. The Windows uninstaller leaves preferences, the library and versioned update backups in place.

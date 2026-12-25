@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+#[cfg(windows)]
 use windows::{
     Win32::Storage::FileSystem::{
         GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
@@ -6,7 +7,9 @@ use windows::{
     core::PCWSTR,
 };
 
+#[cfg(windows)]
 const DRIVE_FIXED: u32 = 3;
+#[cfg(windows)]
 const DRIVE_REMOTE: u32 = 4;
 
 pub(crate) struct Drive {
@@ -15,6 +18,7 @@ pub(crate) struct Drive {
     pub space: Option<(u64, u64)>,
 }
 
+#[cfg(windows)]
 fn logical_drives() -> impl Iterator<Item = (String, [u16; 4], u32)> {
     // Windows returns one bit per drive letter, starting with A.
     let mask = unsafe { GetLogicalDrives() };
@@ -30,6 +34,7 @@ fn logical_drives() -> impl Iterator<Item = (String, [u16; 4], u32)> {
     })
 }
 
+#[cfg(windows)]
 pub(crate) fn mapped_drives() -> Vec<PathBuf> {
     logical_drives()
         .filter(|(_, _, kind)| *kind == DRIVE_REMOTE)
@@ -37,13 +42,15 @@ pub(crate) fn mapped_drives() -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(windows)]
 pub(crate) fn list() -> Vec<Drive> {
     logical_drives()
         .map(|(root, wide, kind)| {
             let mut label = String::new();
             let mut space = None;
-            // Avoid reading remote shares or probing removable media for metadata.
-            if kind == DRIVE_FIXED {
+            // Query fixed and removable disks, avoiding network shares and optical media.
+            const DRIVE_REMOVABLE: u32 = 2;
+            if matches!(kind, DRIVE_FIXED | DRIVE_REMOVABLE) {
                 let path = PCWSTR(wide.as_ptr());
                 let mut name = [0u16; 261];
                 let mut available = 0;
@@ -66,8 +73,15 @@ pub(crate) fn list() -> Vec<Drive> {
                     }
                 }
                 if label.is_empty() {
-                    label = "Local Disk".into();
+                    label = if kind == DRIVE_FIXED {
+                        "Local Disk"
+                    } else {
+                        "Removable"
+                    }
+                    .into();
                 }
+            } else if kind == DRIVE_REMOTE {
+                label = "Network".into();
             }
             let letter = root.trim_end_matches('\\');
             let label = if label.is_empty() {
@@ -82,4 +96,33 @@ pub(crate) fn list() -> Vec<Drive> {
             }
         })
         .collect()
+}
+
+#[cfg(unix)]
+pub(crate) fn list() -> Vec<Drive> {
+    use std::path::Path;
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let mut drives = Vec::new();
+    for disk in disks.list() {
+        let root = disk.mount_point();
+        if root != Path::new("/")
+            && !disk.is_removable()
+            && !["/media", "/run/media", "/mnt", "/Volumes"]
+                .iter()
+                .any(|prefix| root.starts_with(prefix))
+        {
+            continue;
+        }
+        let total = disk.total_space();
+        drives.push(Drive {
+            root: root.to_owned(),
+            label: root
+                .file_name()
+                .map_or_else(|| "System (/)".into(), |n| n.to_string_lossy().into_owned()),
+            space: (total > 0).then_some((disk.available_space().min(total), total)),
+        });
+    }
+    drives.sort_by(|a, b| a.root.cmp(&b.root));
+    drives.dedup_by(|a, b| a.root == b.root);
+    drives
 }

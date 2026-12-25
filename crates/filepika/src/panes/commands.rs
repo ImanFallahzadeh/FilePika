@@ -204,6 +204,18 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.dashboard {
+            cx.stop_propagation();
+            match k.key.as_str() {
+                "escape" | "backspace" => {
+                    self.dashboard = false;
+                    cx.notify();
+                }
+                "f5" => self.panes[self.active].update(cx, |b, cx| b.scan_drives(cx)),
+                _ => {}
+            }
+            return;
+        }
         if self.ops.queue.open {
             cx.stop_propagation();
             if matches!(k.key.as_str(), "escape" | "f10") && !e.is_held {

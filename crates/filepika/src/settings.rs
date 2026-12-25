@@ -29,6 +29,7 @@ pub struct Settings {
     pub accent: Accent,
     pub compact: bool,
     pub startup: Startup,
+    pub restore_session: bool,
     pub grid: bool,
     pub preview: bool,
     pub hidden: bool,
@@ -59,7 +60,7 @@ impl Settings {
         }
         .filter(|p| p.is_dir())
     }
-    fn directory() -> io::Result<PathBuf> {
+    pub(crate) fn directory() -> io::Result<PathBuf> {
         dirs::config_dir()
             .map(|p| p.join("FilePika"))
             .ok_or_else(|| io::Error::other("No configuration directory"))
@@ -91,7 +92,17 @@ impl Settings {
     }
     pub fn apply(self, cx: &mut App) -> io::Result<()> {
         if !cfg!(test) {
-            self.save(&Self::directory()?)?;
+            let dir = Self::directory()?;
+            self.save(&dir)?;
+            if !self.restore_session && cx.global::<Settings>().restore_session {
+                match fs::remove_file(dir.join("session.json")) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                        cx.set_global(self);
+                        return Err(e);
+                    }
+                    _ => {}
+                }
+            }
         }
         cx.set_global(self);
         Ok(())

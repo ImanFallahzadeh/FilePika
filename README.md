@@ -25,6 +25,9 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Preview files** | Toggle Grid with Ctrl+G and open Preview with Alt+P. Each tab remembers both settings. |
+| **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
+| **Folder tree** | Expand a drive or folder with its arrow. Click a folder to open it, or Ctrl-click (Cmd-click on macOS) to open a tab. |
+| **Session restore** | Enable **Settings → Browsing → Restore tabs and panes** to reopen folders, display options and the active pane at the next normal launch. Opening a specific path bypasses the saved session. |
 | **Work with archives** | Compress a selection into ZIP or 7z, browse an archive in a tab, or extract it beside the original. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |

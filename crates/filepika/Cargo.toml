@@ -27,6 +27,9 @@ renamore = "0.3.2"
 [dev-dependencies]
 gpui = { version = "0.3", features = ["test-support"] }
 
+[target.'cfg(unix)'.dependencies]
+sysinfo = { version = "0.31.4", default-features = false, features = ["disk"] }
+
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
