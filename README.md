@@ -25,6 +25,9 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Preview files** | Toggle Grid with Ctrl+G and open Preview with Alt+P. Each tab remembers both settings. |
+| **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
+| **Folder tree** | Expand a drive or folder with its arrow. Click a folder to open it, or Ctrl-click (Cmd-click on macOS) to open a tab. |
+| **Session restore** | Enable **Settings → Browsing → Restore tabs and panes** to reopen folders, display options and the active pane at the next normal launch. Opening a specific path bypasses the saved session. |
 | **Work with archives** | Compress a selection into ZIP or 7z, browse an archive in a tab, or extract it beside the original. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
@@ -148,7 +151,7 @@ Open **Settings** in the sidebar or press **Ctrl+,** (**Cmd+,** on macOS). Chang
 - **Appearance** applies to both panes immediately. Pick dark or light mode, an orange, blue, mint or violet accent, and standard or compact list spacing. Recursive search keeps space for the parent folder.
 - **Browsing** lets you start in Home, Downloads or Documents. An explicit launch path takes priority. An unavailable startup folder falls back to Home.
 - Choose list or grid, preview visibility and hidden files for new tabs. Existing tabs keep their own view. Saved bookmarks restore their own hidden-file setting.
-- Turn off **Record recent files** to stop adding new entries. Use **Clear** in Recent files to remove existing history.
+- Turn off **Record recents and file history** to stop recording recent files and local operations. Use **Clear** in Recent files to remove existing history.
 
 Preferences live in `FilePika/settings.json` under the user configuration directory. FilePika imports the previous theme when no settings file exists. **Reset to defaults** restores the original preferences, including recording recent files, and preserves favorites, bookmarks and history.
 
@@ -165,6 +168,24 @@ The sidebar is shared across tabs and panes. Click a section heading to collapse
 Click **×** beside an entry to remove its shortcut. **Clear** removes the recent history only. Neither action changes the files. FilePika tracks renames and moves made within the app, including changes to parent folders. Moving items to Trash removes their shortcuts. External changes can leave stale shortcuts.
 
 These lists are saved locally in plain text in `FilePika/library.json` under the current user's local data directory. This includes file paths and bookmarked search terms.
+
+## Tags, colors and smart folders
+
+Select local files or folders and press **Ctrl+Shift+G** (**Cmd+Shift+G** on macOS) or choose **Tags & colors** from the context menu. Enter a single-word tag, choose a color and press Enter. Use **Add** or **Remove** to change an existing tag on the selection. Click a tag name to change its color across the library. List and grid views show up to three color dots per item.
+
+Click a sidebar tag to search the active Instant Search index. Combine tags and filters, for example `tag:work tag:review ext:pdf path:reports`. Choose **Save smart folder**, give it a name and press Enter. Open it from the sidebar to run the saved query against the current index. Results follow live index updates. The **×** removes only the saved query.
+
+Tags are local to FilePika and follow moves and renames performed in the app. External renames can leave tags at the old path. Changing the indexed scope changes which results are available in smart folders.
+
+## Instant Search
+
+Open **Instant Search** in the sidebar or press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS). Choose **Index this folder** for the active folder and its descendants, or **Index local drives** for a wider search. On Windows, the latter covers fixed drives. Each completed scan replaces the previous scope. Hidden entries and symbolic links are skipped.
+
+You can close the panel during indexing. The last complete index stays searchable until the new one is ready. On the first search after restarting FilePika, a background scan reconciles changes made while the app was closed.
+
+After indexing, FilePika watches the selected locations while the app runs. Windows combines directory notifications with the NTFS USN journal where available. macOS uses FSEvents and Linux uses inotify. The panel shows the active backend. If monitoring pauses or a watcher is unavailable, press **F5** to rescan and reconnect. **Clear index** stops monitoring and removes cached entries.
+
+Try `invoice path:work ext:pdf size:>1mb after:2026-01-01`. Name fragments and paths are case-insensitive. Results show up to 200 matches. Use the arrow keys or mouse wheel to select, **Enter** to open, **Ctrl+Enter** to open the containing folder, and **Esc** to close.
 
 ## Search, sorting and properties
 
@@ -212,6 +233,39 @@ Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selectio
 - **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
 - **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
 
+## File encryption
+
+Select a local file, folder or group and choose **Encrypt…** from the context menu or **Encrypt selection** in the command palette. Enter a unique passphrase of at least 12 characters, use Tab to confirm it, and check the output name. FilePika keeps the originals and refuses to overwrite an existing output.
+
+| Selection | Encrypted output | After **Decrypt…** |
+| --- | --- | --- |
+| `notes.txt` | `notes.txt.age` | `notes.decrypted.txt` |
+| Folder `Work` | `Work.tar.age` | `Work.decrypted.tar` |
+| Multiple items | `<first item>.tar.age` | `<first item>.decrypted.tar` |
+
+Output goes beside the first selected item. For bundles, open the decrypted TAR with FilePika to browse or extract it. The TAR preserves names, directories and contents, including hidden files. Links and special files are rejected. Original permissions and timestamps are not preserved.
+
+FilePika uses the [age Rust library](https://docs.rs/age/0.13.0/age/) in binary passphrase mode. Public-key recipients and armored text are unsupported. The output filename is visible. Keep your passphrase separately, as FilePika has no recovery key. Encryption does not erase plaintext originals. Decryption creates plaintext on disk. Press Esc to cancel a transfer. Key derivation can take time to finish before cancellation takes effect.
+
+## Plugins
+
+Select local items and open **Plugins…** from the context menu or command palette. **Summary** reports item names and sizes. **Numbered** previews numbered filenames. Review every proposed name before clicking **Apply renames**. Use **Ctrl+Z** to undo the batch.
+
+Choose **Open plugins folder** to open `FilePika/plugins` under your configuration directory in a new tab. Add a trusted UTF-8 [Rhai expression](https://rhai.rs/book/) and reopen the panel. FilePika reads scripts during discovery and runs a preview only when you select a plugin.
+
+| Filename suffix | Return value per item | Example |
+| --- | --- | --- |
+| `.report.rhai` | One line of text | [Summary](plugins/Summary.report.rhai) |
+| `.rename.rhai` | A single filename including its extension | [Numbered](plugins/Numbered.rename.rhai) |
+
+A plugin receives `name`, `index` (starting at 1), `folder` (boolean) and `bytes` (−1 if unknown). For example, save this expression in `Prefix.rename.rhai` to prefix file names while leaving folders unchanged.
+
+```rhai
+if folder { name } else { "Reviewed-" + name }
+```
+
+Plugins have no FilePika API for reading file contents, running shell commands or making network requests. Module imports, dynamic evaluation and loops are disabled. Limits include 64 custom plugins, 16 KiB per script, 1,000 items per selection and 5,000 operations per item. Scripts run in the app process. Review their source before installing.
+
 ## Archives
 
 | Action | How to use it |
@@ -235,6 +289,8 @@ Use **Cancel** or Esc during processing. FilePika stages output before publishin
 Copy, cut, rename and Trash support multiple items. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
 
 **Bulk rename** — Select multiple local items and press **F2** or choose **Bulk rename** from the context menu. The preview shows the first 100 changes in display order. Use `{name}` for the original stem and a number in braces for the counter. For example, `Trip-{007}` turns two JPEGs into `Trip-007.jpg` and `Trip-008.jpg`. Files keep their last extension and folders keep their full name with `{name}`.
+
+Choose **Replace** for literal, case-sensitive substitutions or **Regex** for regular expressions. Tab switches between fields. For example, find `^IMG_(\d+)$` and replace with `Trip-$1` to turn `IMG_0042.jpg` into `Trip-0042.jpg`. An empty replacement deletes matched text. Review the preview before pressing Enter. Use **Ctrl+Z** to undo.
 
 Press **Enter** to apply or **Esc** to cancel. Duplicate names in the same folder are rejected case-insensitively. FilePika checks for occupied destinations before starting, so swaps require an intermediate name. **Ctrl+Z** undoes the completed changes together.
 
@@ -264,7 +320,7 @@ The toolbar shows the current item, batch count and **Cancel** button. Copies al
 
 Both panes share up to 50 undo batches for the current session. Undo removes a newly created folder only while it is empty. Undoing a copy checks its contents against a SHA-256 fingerprint before sending it to system Trash. Redo requires the original source with matching contents. If a name is taken, resolve the conflict and retry the remaining items.
 
-**Direct Trash actions** clear FilePika history after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
+**Direct Trash actions** clear the undo and redo stacks after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
 
 **Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the same clipboard.
 
@@ -299,9 +355,24 @@ The orange line marks the active pane. Sidebar actions and keyboard shortcuts ap
 
 Open two separate local folders in dual pane and press <kbd>F7</kbd> or click **Compare**. FilePika compares relative paths and file contents in the background. The scan covers both folder trees, including hidden items, regardless of search filters. A folder missing from one side appears as a single row for its entire tree.
 
-Choose **Left → Right** or **Right → Left** to copy all missing items in that direction. Existing files stay in place. Different contents or a file and folder sharing a path appear as conflicts for manual review. Run Compare again to check the result or copy missing items in the opposite direction.
+Choose **Left → Right** or **Right → Left** to copy missing items in one direction. **Sync both** fills gaps on both sides in one undoable batch. Existing files stay in place. Different contents or a file and folder sharing a path appear as conflicts for manual review. Run Compare again to check the result. Sync never propagates deletions or overwrites existing items.
 
 **Rescan** refreshes the preview. **Esc** cancels a scan or transfer. If a source changes after preview, the copy stops and completed copies remain undoable as one batch. Scans read file contents and can take time on large folders. Nested roots, archives, links and special files are unsupported.
+
+### File History
+
+Open **File History** from the sidebar or command palette. Type a path, operation or date to filter the last 200 completed local steps. Each entry shows the local time and the affected paths. Sync, automation, undo and redo have separate labels. Skipped or failed steps, remote transfers, archive jobs, external changes and terminal commands are excluded.
+
+**Clear history** erases the log and leaves files and undo available. Turn off **Settings → Browsing → Record recents and file history** to stop adding entries. This log stores paths and actions, not file versions.
+
+### Automation Rules
+
+1. Press **F6** and open two local folders. Select the source pane, then open **Automation Rules** in the sidebar or command palette. Verify the direction or click **Swap**.
+2. Enter extensions such as `pdf, docx`, choose **Copy** or **Move** and click **Preview**. Rules check regular files directly inside the source. Hidden files, links, subfolders and occupied destination names are skipped. Use Copy across drives.
+3. **Save rule** stores the definition without enabling it. **Copy now** or **Move now** applies the preview to all matches. The list shows the first 100 names.
+4. **Watch new files** saves the rule and starts monitoring for this window session. Existing files stay in place. FilePika checks every four seconds and waits for a new file to have the same identity, size and modification time across two scans. A writer can still resume later, so use a completed-downloads folder.
+
+Use **Pause** to stop a watch or **Remove** to forget the rule. Undo pauses all watches to avoid moving restored files again. Saved rules start paused after restart. Preview a saved rule to run it or enable watching again. A destination cannot be the source of another active rule. Rules use the regular local transfer engine, with progress, cancellation and undo.
 
 ## Tabs
 

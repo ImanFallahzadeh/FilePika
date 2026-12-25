@@ -1,13 +1,19 @@
 use super::*;
+mod activity;
 mod analysis;
+mod rules;
 use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
 mod compare;
 mod conflict;
 mod console;
+mod encryption;
+mod instant;
 mod network;
+mod organize;
 mod palette;
+mod plugins;
 mod properties;
 mod queue;
 mod terminal;
@@ -30,6 +36,13 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
+    encryption: Option<encryption::Dialog>,
+    plugins: Option<plugins::Dialog>,
+    activity: Option<Prompt>,
+    rules: Option<rules::Panel>,
+    watches: Vec<rules::ActiveRule>,
+    instant: instant::Search,
+    organize: Option<organize::Dialog>,
     clipboard: Option<native::Files>,
     system: native::Bridge,
     network: Option<network::Panel>,
@@ -57,6 +70,7 @@ enum Command {
     Copy,
     Cut,
     Paste,
+    Tags,
     Rename,
     Trash,
 }
@@ -67,6 +81,7 @@ impl Command {
             Self::Copy => "Copy",
             Self::Cut => "Cut",
             Self::Paste => "Paste",
+            Self::Tags => "Tags & colors",
             Self::Rename => "Rename",
             Self::Trash => "Trash",
         }
@@ -204,6 +219,52 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.ops.encryption.is_some() {
+            self.encryption_key(e, cx);
+            return;
+        }
+        if self.ops.plugins.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" {
+                self.ops.plugins = None;
+                cx.notify();
+            }
+            return;
+        }
+        if self.ops.activity.is_some() || self.ops.rules.is_some() {
+            cx.stop_propagation();
+            if let Some(filter) = &mut self.ops.activity {
+                if k.key == "escape" {
+                    self.ops.activity = None;
+                } else {
+                    filter.edit(k, cx);
+                }
+            } else {
+                self.rule_key(k, cx);
+            }
+            cx.notify();
+            return;
+        }
+        if self.ops.organize.is_some() {
+            self.organize_key(e, cx);
+            return;
+        }
+        if self.ops.instant.visible {
+            self.instant_key(e, cx);
+            return;
+        }
+        if self.dashboard {
+            cx.stop_propagation();
+            match k.key.as_str() {
+                "escape" | "backspace" => {
+                    self.dashboard = false;
+                    cx.notify();
+                }
+                "f5" => self.panes[self.active].update(cx, |b, cx| b.scan_drives(cx)),
+                _ => {}
+            }
+            return;
+        }
         if self.ops.queue.open {
             cx.stop_propagation();
             if matches!(k.key.as_str(), "escape" | "f10") && !e.is_held {
@@ -284,6 +345,13 @@ impl Workspace {
             return;
         }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.modifiers.shift && k.key == "f" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.open_instant(cx);
+                }
+                return;
+            }
             if k.key == "k" && !k.modifiers.shift {
                 cx.stop_propagation();
                 if !e.is_held {
@@ -393,6 +461,7 @@ impl Workspace {
             (true, "v") => Command::Paste,
             (true, "n") if k.modifiers.shift => Command::New,
             (false, "delete") => Command::Trash,
+            (true, "g") if k.modifiers.shift => Command::Tags,
             (false, "f2") => Command::Rename,
             (false, "escape")
                 if self.ops.clipboard.is_some()
@@ -465,12 +534,21 @@ impl Workspace {
             });
             return;
         }
-        let paths = tab.selected_paths();
+        // Tag every marked entry, including children of selected folders.
+        let paths = if cmd == Command::Tags {
+            tab.marked
+                .iter()
+                .map(|&i| tab.listing.entries[tab.visible[i]].path.clone())
+                .collect()
+        } else {
+            tab.selected_paths()
+        };
         let Some(path) = paths.first().cloned() else {
             self.ops.status = "Select an item first".into();
             return;
         };
         match cmd {
+            Command::Tags => self.edit_tags(paths, cx),
             Command::Copy | Command::Cut => {
                 let mode = if cmd == Command::Copy {
                     Transfer::Copy
@@ -547,6 +625,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.ops.network.is_some()
+            || self.ops.encryption.is_some()
+            || self.ops.plugins.is_some()
             || self.ops.archive.is_some()
             || archive_source(&parent, cx).is_some()
         {
@@ -575,6 +655,11 @@ impl Workspace {
     ) {
         if (self.ops.running.is_some() && !self.ops.queue.active())
             || self.ops.prompt.is_some()
+            || self.ops.encryption.is_some()
+            || self.ops.plugins.is_some()
+            || self.ops.activity.is_some()
+            || self.ops.rules.is_some()
+            || self.ops.organize.is_some()
             || self.ops.bulk.is_some()
             || self.ops.comparison.is_some()
             || self.ops.analysis.is_some()
@@ -627,7 +712,17 @@ impl Workspace {
             (&mut self.ops.undo, Direction::Undo)
         };
         if let Some(batch) = stack.pop() {
-            self.run(batch, false, direction, cx)
+            // Do not let a rule immediately move an item restored by Undo.
+            if !redo {
+                self.ops.watches.clear();
+            }
+            self.run(
+                batch,
+                false,
+                direction,
+                if redo { "Redo · " } else { "Undo · " },
+                cx,
+            )
         }
     }
 
@@ -639,6 +734,7 @@ impl Workspace {
             jobs.into_iter().map(Step::from).collect(),
             consume_cut,
             Direction::Forward,
+            "",
             cx,
         )
     }
@@ -662,6 +758,7 @@ impl Workspace {
         jobs: Batch,
         consume_cut: bool,
         direction: Direction,
+        history_prefix: &'static str,
         cx: &mut Context<Self>,
     ) {
         self.ops.failed = false;
@@ -754,6 +851,7 @@ impl Workspace {
                             s.ops.undo.clear();
                         }
                     }
+                    s.record_activity(&jobs, &done, history_prefix, cx);
                     s.finished(done.iter().map(|&i| jobs[i].committed_operation()), cx);
                     if direction == Direction::Redo {
                         for output in &inverse {
@@ -991,6 +1089,7 @@ impl Workspace {
             } else {
                 "Rename"
             };
+            options.push(("Tags & colors…", "Ctrl+Shift+G", Some(Command::Tags)));
             options.push((rename, "F2", Some(Command::Rename)));
             options.push(("Move to Trash", "Del", Some(Command::Trash)));
         }
@@ -1021,6 +1120,17 @@ impl Workspace {
                 options.push(("Extract to…", "", None));
             }
             options.push(("Compress…", "ZIP / 7z", None));
+            let encrypted = count == 1 && !folder && encryption::is_age(&tab.selected_paths()[0]);
+            options.push((
+                if encrypted {
+                    "Decrypt…"
+                } else {
+                    "Encrypt…"
+                },
+                "age",
+                None,
+            ));
+            options.push(("Plugins…", "", None));
         }
         let size = window.viewport_size();
         let height = ((f32::from(size.height) - 24.) / options.len() as f32).clamp(20., 34.);
@@ -1071,6 +1181,14 @@ impl Workspace {
                         cx.notify();
                         if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
                             s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "Plugins…" {
+                            s.open_plugins(cx);
+                            return;
+                        }
+                        if matches!(label, "Encrypt…" | "Decrypt…") {
+                            s.open_encryption(cx);
                             return;
                         }
                         if label == "Open in Terminal" {
@@ -1304,6 +1422,24 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(d) = &self.ops.encryption {
+            return Some(d.card(t, cx));
+        }
+        if let Some(d) = &self.ops.plugins {
+            return Some(d.card(t, cx));
+        }
+        if let Some(filter) = &self.ops.activity {
+            return Some(self.activity_card(filter, t, cx));
+        }
+        if let Some(panel) = &self.ops.rules {
+            return Some(self.rules_card(panel, t, cx));
+        }
+        if let Some(dialog) = &self.ops.organize {
+            return Some(dialog.card(t, cx));
+        }
+        if self.ops.instant.visible {
+            return Some(self.instant_card(t, cx));
         }
         if self.ops.queue.open {
             return Some(self.queue_card(t, cx));

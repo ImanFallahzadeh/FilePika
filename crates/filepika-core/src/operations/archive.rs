@@ -89,17 +89,8 @@ fn private_stage() -> tempfile::Builder<'static, 'static> {
     builder.prefix(".filepika-");
     builder
 }
-pub fn create(
-    sources: &[PathBuf],
-    parent: &Path,
-    name: &str,
-    password: &str,
-    c: &Control,
-) -> io::Result<PathBuf> {
-    let target = child(parent, name)?;
-    if target.try_exists()? {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
+type Member = (PathBuf, String, bool, u64);
+fn collect_entries(sources: &[PathBuf], c: &Control) -> io::Result<Vec<Member>> {
     if sources.is_empty() {
         return Err(invalid("Select items to compress"));
     }
@@ -144,6 +135,52 @@ pub fn create(
         check_count(entries.len())?;
     }
     c.progress.lock().unwrap().size = total;
+    Ok(entries)
+}
+
+pub(super) fn write_tar(sources: &[PathBuf], out: impl Write, c: &Control) -> io::Result<()> {
+    let mut tar = tar::Builder::new(out);
+    for (path, key, dir, len) in collect_entries(sources, c)? {
+        c.check()?;
+        c.file(&path);
+        let info = metadata(&path)?;
+        if info.is_dir() != dir || (!dir && info.len() != len) {
+            return Err(invalid("Source changed."));
+        }
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(if dir { 0o700 } else { 0o600 });
+        header.set_size(if dir { 0 } else { len });
+        if dir {
+            header.set_entry_type(tar::EntryType::Directory);
+            tar.append_data(&mut header, key, io::empty())?;
+        } else {
+            header.set_entry_type(tar::EntryType::Regular);
+            let mut input = Input {
+                file: File::open(path)?,
+                control: c,
+            }
+            .take(len);
+            tar.append_data(&mut header, key, &mut input)?;
+            if input.limit() != 0 {
+                return Err(invalid("Source changed."));
+            }
+        }
+    }
+    tar.finish()
+}
+
+pub fn create(
+    sources: &[PathBuf],
+    parent: &Path,
+    name: &str,
+    password: &str,
+    c: &Control,
+) -> io::Result<PathBuf> {
+    let target = child(parent, name)?;
+    if target.try_exists()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let entries = collect_entries(sources, c)?;
     let stage = private_stage().tempdir_in(parent)?;
     let payload = stage.path().join("archive");
     let file = File::create_new(&payload)?;

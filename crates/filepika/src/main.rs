@@ -6,7 +6,6 @@ use filepika_core::{
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
-#[cfg(windows)]
 mod drives;
 mod library;
 mod updater;
@@ -52,10 +51,9 @@ struct Browser {
     focus: FocusHandle,
     theme: theme::Theme,
     places: Vec<(&'static str, PathBuf)>,
-    #[cfg(windows)]
     drives: Vec<drives::Drive>,
-    #[cfg(windows)]
     drive_scan: Option<Task<()>>,
+    tree: view::Tree,
     tabs: Vec<Tab>,
     active: usize,
     next_id: usize,
@@ -96,10 +94,9 @@ impl Browser {
             focus,
             theme: cx.global::<Settings>().theme,
             places,
-            #[cfg(windows)]
             drives: Vec::new(),
-            #[cfg(windows)]
             drive_scan: None,
+            tree: Default::default(),
             tabs: vec![Tab::new(0, path, cx)],
             active: 0,
             next_id: 1,
@@ -110,17 +107,19 @@ impl Browser {
     }
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.load(cx);
-        #[cfg(windows)]
-        if !self.split {
-            let scan = cx.background_spawn(async { drives::list() });
-            self.drive_scan = Some(cx.spawn(async move |this, cx| {
-                let drives = scan.await;
-                let _ = this.update(cx, |browser, cx| {
-                    browser.drives = drives;
-                    cx.notify();
-                });
-            }));
-        }
+        self.refresh_tree(cx);
+        self.scan_drives(cx);
+    }
+    fn scan_drives(&mut self, cx: &mut Context<Self>) {
+        let scan = cx.background_spawn(async { drives::list() });
+        self.drive_scan = Some(cx.spawn(async move |this, cx| {
+            let drives = scan.await;
+            let _ = this.update(cx, |browser, cx| {
+                browser.drives = drives;
+                browser.drive_scan = None;
+                cx.notify();
+            });
+        }));
     }
     fn visit(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.current_mut().history.visit(path);
@@ -482,10 +481,12 @@ fn main() {
     #[cfg(not(windows))]
     let start_at_sign_in = false;
     let prefs = Settings::load();
-    let path = (!start_at_sign_in)
+    let explicit = (!start_at_sign_in)
         .then(|| std::env::args_os().nth(1))
         .flatten()
-        .map(PathBuf::from)
+        .map(PathBuf::from);
+    let normal_launch = explicit.is_none();
+    let path = explicit
         .or_else(|| prefs.start_path())
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."));
@@ -511,7 +512,13 @@ fn main() {
             },
             move |window, cx| {
                 window.set_window_title("FilePika");
-                cx.new(|cx| Workspace::new(path, window, cx))
+                cx.new(|cx| {
+                    let mut workspace = Workspace::new(path, window, cx);
+                    if normal_launch {
+                        workspace.setup_session(window, cx);
+                    }
+                    workspace
+                })
             },
         )
         .detach_and_log_err(cx);

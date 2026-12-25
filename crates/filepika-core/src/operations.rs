@@ -1,7 +1,10 @@
 pub mod analysis;
 pub mod archive;
+pub mod automation;
 pub mod conflict;
+pub mod encryption;
 pub mod network;
+pub mod plugins;
 pub mod sync;
 use renamore::rename_exclusive;
 use std::{
@@ -282,6 +285,7 @@ fn identity(path: &Path) -> io::Result<Identity> {
 pub struct Step {
     op: Operation,
     guard: Option<Identity>,
+    watched: Option<automation::Stamp>,
     fingerprint: Option<[u8; 32]>,
     replay: Option<Operation>,
     replace: Option<conflict::Snapshot>,
@@ -292,6 +296,7 @@ impl From<Operation> for Step {
         Self {
             op,
             guard: None,
+            watched: None,
             fingerprint: None,
             replay: None,
             replace: None,
@@ -408,6 +413,11 @@ impl Step {
                 parent,
                 mode,
             } => {
+                if let Some(stamp) = &self.watched
+                    && &automation::Stamp::read(source)? != stamp
+                {
+                    return Err(invalid("Rule source changed. Preview again."));
+                }
                 let default = self.paste_target(source, parent, *mode)?;
                 let target = self.alternate.clone().unwrap_or(default);
                 if self.replace.is_none() && target.try_exists()? {

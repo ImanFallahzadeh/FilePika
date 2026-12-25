@@ -1,4 +1,5 @@
 use crate::{Entry, Listing};
+pub mod instant;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use std::{
     cmp::Ordering,
@@ -175,6 +176,16 @@ pub fn walk(
     root: &Path,
     hidden: bool,
     cancelled: impl Fn() -> bool,
+    visit: impl FnMut(Entry) -> bool,
+) -> Totals {
+    walk_filtered(root, hidden, cancelled, |_| true, visit)
+}
+
+fn walk_filtered(
+    root: &Path,
+    hidden: bool,
+    cancelled: impl Fn() -> bool,
+    descend: impl Fn(&Path) -> bool,
     mut visit: impl FnMut(Entry) -> bool,
 ) -> Totals {
     let mut totals = Totals::default();
@@ -208,6 +219,9 @@ pub fn walk(
                 continue;
             }
             if entry.folder {
+                if !descend(&entry.path) {
+                    continue;
+                }
                 totals.folders += 1;
                 pending.push(entry.path.clone());
             } else {

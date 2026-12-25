@@ -17,6 +17,11 @@ enum PaletteAction {
     Preview,
     Hidden,
     Search,
+    InstantSearch,
+    Activity,
+    Plugins,
+    Encryption,
+    Automation,
     Choose,
     Parent,
     Refresh,
@@ -86,6 +91,8 @@ impl Workspace {
             }
         }
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
+        add("File history", "", Activity);
+        add("Automation rules", "", Automation);
         add("Transfer queue", "F10", Queue);
         if !crate::updater::packaged() {
             add("Check for updates", "", Updates);
@@ -107,6 +114,11 @@ impl Workspace {
         add("Go to parent folder", "Alt+Up", Parent);
         add("Refresh folder", "F5", Refresh);
         add("Toggle search in subfolders", "Ctrl+F", Search);
+        add(
+            "Instant search across drives",
+            "Ctrl+Shift+F",
+            InstantSearch,
+        );
         add("Toggle grid / list view", "Ctrl+G", Grid);
         add("Toggle preview panel", "Alt+P", Preview);
         add("Toggle hidden files", "Ctrl+H", Hidden);
@@ -121,6 +133,7 @@ impl Workspace {
             add("Copy selection", "Ctrl+C", File(Command::Copy));
         }
         if writable {
+            add("Plugins…", "", Plugins);
             add("New folder…", "Ctrl+Shift+N", File(Command::New));
             add("Paste here", "Ctrl+V", File(Command::Paste));
             add("Toggle bookmark", "Ctrl+D", Bookmark);
@@ -128,6 +141,18 @@ impl Workspace {
             if count > 0 {
                 add("Cut selection", "Ctrl+X", File(Command::Cut));
                 add("Move selection to trash…", "Delete", File(Command::Trash));
+                let encrypted = count == 1
+                    && !tab.selected_entries()[0].folder
+                    && encryption::is_age(&tab.selected_entries()[0].path);
+                add(
+                    if encrypted {
+                        "Decrypt age file…"
+                    } else {
+                        "Encrypt selection…"
+                    },
+                    "",
+                    Encryption,
+                );
                 add("Compress to ZIP or 7z…", "", Archive("Compress…"));
             }
             if count > 1 {
@@ -154,6 +179,11 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Plugins => self.open_plugins(cx),
+            Encryption => self.open_encryption(cx),
+            Activity => self.open_activity(cx),
+            Automation => self.open_rules(cx),
+            InstantSearch => self.open_instant(cx),
             Terminal(selected) => self.open_terminal(selected, cx),
             Console => self.show_console(cx),
             Queue => self.open_queue(cx),

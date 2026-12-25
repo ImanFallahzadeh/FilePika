@@ -9,9 +9,17 @@ FilePika reads directory listings and file metadata to display folders. Previews
 | Local record | Contents | How to control it |
 | --- | --- | --- |
 | `FilePika/settings.json` in your user configuration directory | Appearance, startup folder choice, browsing preferences and update settings | Change these in Settings. Resetting defaults enables startup update checks and recent file recording again. |
-| `FilePika/library.json` in your local application data directory | Favorites, bookmarks with paths and search terms, and up to 20 recent files | Remove individual shortcuts or choose **Clear** under Recent files. Turn off **Settings → Browsing → Record recent files** to stop adding entries. |
+| `FilePika/session.json` in your user configuration directory | If you enable session restore, FilePika saves open folder paths, tab display options, and pane layout when you close a normal launch. | Turn off **Settings → Browsing → Restore tabs and panes** to remove the saved session. |
+| `FilePika/library.json` in your local application data directory | Favorites, bookmarks, tag names and colors with their file paths, smart folder names and queries, automation rules (folders, extensions and action), up to 200 local operation records (timestamps, actions and paths), and up to 20 recent files | Use **Tags & colors** to remove tags and **×** to remove smart folders. Remove individual shortcuts or choose **Clear** under Recent files. Use **File History → Clear history** to erase the operation log. Turn off **Settings → Browsing → Record recents and file history** to stop recording both lists. Use **Remove** in Automation Rules to forget a saved rule. Watches run only when enabled for the current session. |
+| `FilePika/InstantSearch/files-v1.sqlite` in your user cache directory | SQLite stores indexed locations, file and folder names, paths, types, sizes and modification times. FilePika processes local filesystem notifications, including volume journal records on supported Windows drives, to update entries within the selected locations while the app runs. | Select **Clear index** in Instant Search to stop monitoring and remove indexed entries. |
 
-These files are plain text. On Windows the parent directories are `%APPDATA%` and `%LOCALAPPDATA%`, respectively. Turning off recording leaves existing entries intact. To remove both records, close FilePika and delete the two JSON files. The Windows uninstaller leaves preferences, the library and versioned update backups in place.
+The JSON files are plain text and the SQLite cache is unencrypted. On Windows the configuration directory is under `%APPDATA%` and the local data and cache directories are under `%LOCALAPPDATA%`. To remove all records, close FilePika and delete the listed JSON files and the InstantSearch cache directory. The Windows uninstaller leaves user data and versioned update backups in place.
+
+### Encryption and plugins
+
+Encryption runs locally and leaves the original items in place. FilePika does not save encryption passphrases in settings or history. If you paste a passphrase, it may remain in the system clipboard or clipboard history. Output names can reveal the original filename and may appear in the local search index. Decryption stages plaintext in a temporary file beside the input before publishing the result. An abnormal shutdown may leave temporary data behind.
+
+Custom plugin expressions live in `FilePika/plugins` under your configuration directory. Remove a script there and reopen the plugin panel to uninstall it. Previews pass the selected names, sizes, folder flags and selection positions to the local script engine. Approved plugin renames use the normal file operation history preference.
 
 ## When information leaves your device
 

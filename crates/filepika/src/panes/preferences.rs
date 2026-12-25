@@ -176,6 +176,11 @@ impl Workspace {
             body = body.child(self.update_controls(t, cx));
         } else if panel.page == "browsing" {
             choices!(
+                "Restore tabs and panes",
+                restore_session,
+                [("session-off", "Off", false), ("session-on", "On", true)]
+            );
+            choices!(
                 "Start in",
                 startup,
                 [
@@ -203,7 +208,7 @@ impl Workspace {
                 [("hidden-off", "Hide", false), ("hidden-on", "Show", true)]
             );
             choices!(
-                "Record recent files",
+                "Record recents and file history",
                 private,
                 [("recent-off", "Off", true), ("recent-on", "On", false)]
             );
@@ -285,7 +290,7 @@ impl Workspace {
             } else if panel.page == "updates" {
                 "Updates come from GitHub Releases. Installation keeps a versioned backup."
             } else if panel.page == "browsing" {
-                "Tab defaults apply to new tabs. Turning off recording keeps existing history."
+                "Restore saves folder paths locally. Start in applies when no session is available."
             } else {
                 "Changes are saved automatically and applied to both panes."
             }

@@ -87,6 +87,10 @@ impl Saved {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Library {
+    pub rules: Vec<filepika_core::operations::automation::Rule>,
+    pub activity: Vec<Activity>,
+    pub tags: Vec<Tag>,
+    pub smart: Vec<(String, String)>,
     favorites: Vec<Saved>,
     bookmarks: Vec<Saved>,
     recent: Vec<Saved>,
@@ -100,6 +104,43 @@ pub(super) struct Library {
     pub show_all_recent: bool,
 }
 impl Global for Library {}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Activity {
+    pub time: String,
+    pub action: String,
+    pub detail: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Tag {
+    pub name: String,
+    pub color: u32,
+    #[serde(with = "tag_paths")]
+    pub paths: HashSet<PathBuf>,
+}
+
+mod tag_paths {
+    use super::*;
+    #[derive(Serialize)]
+    struct Ref<'a>(#[serde(with = "native_path")] &'a Path);
+    #[derive(Deserialize)]
+    struct Owned(#[serde(with = "native_path")] PathBuf);
+    pub fn serialize<S: serde::Serializer>(
+        paths: &HashSet<PathBuf>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        s.collect_seq(paths.iter().map(|path| Ref(path)))
+    }
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<HashSet<PathBuf>, D::Error> {
+        Ok(Vec::<Owned>::deserialize(d)?
+            .into_iter()
+            .map(|p| p.0)
+            .collect())
+    }
+}
 
 impl Library {
     pub fn load() -> Self {
@@ -132,7 +173,7 @@ impl Library {
             },
         }
     }
-    fn save(&mut self) {
+    pub fn save(&mut self) {
         let Some(file) = &self.file else { return };
         let result = (|| -> io::Result<()> {
             let dir = file.parent().unwrap();
@@ -229,6 +270,33 @@ impl Library {
             });
             changed |= list.len() != previous;
         }
+        if !moves.is_empty() || !removed.is_empty() {
+            for tag in &mut self.tags {
+                tag.paths = tag
+                    .paths
+                    .drain()
+                    .filter_map(|path| {
+                        if path.ancestors().any(|p| removed.contains(p)) {
+                            changed = true;
+                            return None;
+                        }
+                        if let Some((old, new)) =
+                            path.ancestors().find_map(|p| moves.get_key_value(p))
+                        {
+                            changed = true;
+                            let suffix = path.strip_prefix(old).unwrap();
+                            return Some(if suffix.as_os_str().is_empty() {
+                                new.clone()
+                            } else {
+                                new.join(suffix)
+                            });
+                        }
+                        Some(path)
+                    })
+                    .collect();
+            }
+            self.tags.retain(|tag| !tag.paths.is_empty());
+        }
         if changed {
             self.save();
         }
@@ -302,6 +370,30 @@ mod tests {
     };
 
     #[test]
+    fn rules_and_activity_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("library.json");
+        let mut lib = Library::read(file.clone());
+        let rule = filepika_core::operations::automation::Rule::new(
+            tmp.path().into(),
+            tmp.path().join("docs"),
+            "pdf,txt",
+            true,
+        )
+        .unwrap();
+        lib.rules.push(rule.clone());
+        lib.activity.push(super::Activity {
+            time: "2026-01-01 12:00:00".into(),
+            action: "Copy".into(),
+            detail: "example".into(),
+        });
+        lib.save();
+        let restored = Library::read(file);
+        assert_eq!(restored.rules, vec![rule]);
+        assert_eq!(restored.activity[0].detail, "example");
+    }
+
+    #[test]
     fn persistence_tracks_moved_folders_and_removed_items() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("settings/library.json");
@@ -314,8 +406,18 @@ mod tests {
         bookmark.recursive = true;
         lib.toggle_bookmark(bookmark);
         lib.recent.push(Saved::item(old.join("a"), false));
+        lib.tags.push(super::Tag {
+            name: "work".into(),
+            color: 0x4599f5,
+            paths: [old.join("a")].into(),
+        });
+        lib.smart
+            .push(("Reports".into(), "tag:work ext:pdf".into()));
         lib.reconcile(&HashMap::from([(old, new.clone())]), &HashSet::new());
         let mut lib = Library::read(file.clone());
+        assert_eq!(lib.tags[0].paths, HashSet::from([new.join("a")]));
+        assert_eq!(lib.tags[0].color, 0x4599f5);
+        assert_eq!(lib.smart[0].1, "tag:work ext:pdf");
         assert_eq!(lib.favorites[0].path, new.join("a"));
         assert_eq!(lib.recent, lib.favorites);
         assert_eq!(lib.bookmarks[0].path, new);
@@ -323,6 +425,8 @@ mod tests {
         assert_eq!(lib.bookmarks[0].query, "ext:txt");
         lib.reconcile(&HashMap::new(), &HashSet::from([new]));
         let lib = Library::read(file);
+        assert!(lib.tags.is_empty());
+        assert_eq!(lib.smart.len(), 1);
         for list in [lib.favorites, lib.bookmarks, lib.recent] {
             assert!(list.is_empty());
         }
