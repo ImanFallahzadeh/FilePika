@@ -225,7 +225,13 @@ impl Workspace {
                 Scope::Refresh(roots) => roots,
                 Scope::Clear => return instant::clear(&file).map(|_| None),
             };
-            let monitor = Monitor::subscribe(&file, &roots);
+            // GPUI's deterministic scheduler cannot be woken by an OS thread.
+            // Core tests exercise native watchers. UI tests inject their messages.
+            let monitor = if cfg!(test) {
+                Err("Test scheduler".to_string())
+            } else {
+                Monitor::subscribe(&file, &roots)
+            };
             if control.cancelled() {
                 return Err("Indexing cancelled".to_string());
             }
@@ -574,6 +580,13 @@ mod tests {
         cx.simulate_keystrokes("f5");
         cx.run_until_parked();
         assert!(cx.debug_bounds("instant-result-1").is_some());
+        let db = tmp.path().join("cache/index.db");
+        std::fs::remove_dir(root.join("Workshop")).unwrap();
+        super::instant::rebuild(&db, &[root], &super::Control::default(), |_| {}).unwrap();
+        ws.update(cx, |s, cx| s.index_changed(Ok("test"), cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("instant-result-0").is_some());
+        assert!(cx.debug_bounds("instant-result-1").is_none());
         let clear = cx.debug_bounds("clear-index").unwrap().center();
         cx.simulate_click(clear, Modifiers::none());
         cx.run_until_parked();
