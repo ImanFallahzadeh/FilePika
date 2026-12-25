@@ -1,7 +1,8 @@
 param(
     [string]$Binary = "target/release/filepika.exe",
     [string]$Version = (Select-String -Path "$PSScriptRoot/../../crates/filepika/Cargo.toml" -Pattern '^version = "([0-9.]+)"').Matches[0].Groups[1].Value,
-    [string]$OutputDir = "target/release"
+    [string]$OutputDir = "target/release",
+    [switch]$Media
 )
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version" }
@@ -19,7 +20,8 @@ function Assert-FilePikaMetadata([string]$Path, [string]$OriginalName) {
 }
 Assert-FilePikaMetadata $exe 'filepika.exe'
 $out = (New-Item -Force -ItemType Directory -Path $OutputDir).FullName
-$setup = Join-Path $out 'FilePika-Windows-x64-Setup.exe'
+$setupName = if ($Media) { 'FilePika-Windows-x64-Media-Setup.exe' } else { 'FilePika-Windows-x64-Setup.exe' }
+$setup = Join-Path $out $setupName
 $archive = Join-Path $PSScriptRoot '../../target/nsis-3.13.zip'
 $hash = 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
 if (!(Test-Path $archive)) {
@@ -29,7 +31,7 @@ if (!(Test-Path $archive)) {
 if ((Get-FileHash $archive).Hash -ne $hash) { throw "Invalid NSIS archive at $archive" }
 $tools = Join-Path $PSScriptRoot '../../target/installer-tools'
 Expand-Archive -LiteralPath $archive -DestinationPath $tools -Force
-& "$tools/nsis-3.13/makensis.exe" /V2 "/DVERSION=$Version" "/DBINARY=$exe" "/DOUTPUT=$setup" "$PSScriptRoot/setup.nsi"
+& "$tools/nsis-3.13/makensis.exe" /V2 "/DVERSION=$Version" "/DBINARY=$exe" "/DOUTPUT=$setup" "/DSETUP_NAME=$setupName" "$PSScriptRoot/setup.nsi"
 if ($LASTEXITCODE) { throw 'NSIS packaging failed' }
-Assert-FilePikaMetadata $setup 'FilePika-Windows-x64-Setup.exe'
+Assert-FilePikaMetadata $setup $setupName
 Get-Item $setup

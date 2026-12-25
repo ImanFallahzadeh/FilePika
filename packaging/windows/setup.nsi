@@ -20,7 +20,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "FilePika Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "InternalName" "FilePika Setup"
-VIAddVersionKey "OriginalFilename" "FilePika-Windows-x64-Setup.exe"
+VIAddVersionKey "OriginalFilename" "${SETUP_NAME}"
 VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 Iman Fallahzadeh"
 
 Var DesktopBox

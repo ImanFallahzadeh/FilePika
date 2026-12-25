@@ -1,4 +1,25 @@
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(bundled_media)");
+    println!("cargo:rerun-if-env-changed=FILEPIKA_MEDIA_DIR");
+    if let Some(dir) = std::env::var_os("FILEPIKA_MEDIA_DIR") {
+        let dir = std::path::absolute(dir).expect("absolute media path");
+        let suffix = if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
+            ".exe"
+        } else {
+            ""
+        };
+        for name in ["ffmpeg", "ffprobe"] {
+            let file = dir.join(format!("{name}{suffix}"));
+            assert!(file.is_file(), "Missing {}", file.display());
+            println!("cargo:rerun-if-changed={}", file.display());
+            println!(
+                "cargo:rustc-env=FILEPIKA_{}={}",
+                name.to_uppercase(),
+                file.display()
+            );
+        }
+        println!("cargo:rustc-cfg=bundled_media");
+    }
     #[cfg(windows)]
     {
         println!("cargo:rerun-if-changed=assets/filepika.ico");

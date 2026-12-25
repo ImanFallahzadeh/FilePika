@@ -494,6 +494,11 @@ impl Workspace {
                 .child("GitHub Releases")
                 .on_click(cx.listener(|_, _, _, cx| cx.open_url(updater::RELEASES))),
         );
+        let edition = if cfg!(bundled_media) {
+            "Media"
+        } else {
+            "Standard"
+        };
         let label = if updater::official() {
             "Installed"
         } else {
@@ -510,7 +515,7 @@ impl Workspace {
                 div()
                     .text_xs()
                     .text_color(rgb(t.muted))
-                    .child(format!("{label} · v{}", updater::CURRENT)),
+                    .child(format!("{label} · {edition} · v{}", updater::CURRENT)),
             )
             .child(
                 div()

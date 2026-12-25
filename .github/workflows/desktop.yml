@@ -39,7 +39,7 @@ jobs:
           - { name: macOS-Apple-Silicon, os: macos-15, target: aarch64-apple-darwin }
           - { name: macOS-Intel, os: macos-15, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 65
+    timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: never
       CARGO_PROFILE_RELEASE_STRIP: debuginfo
@@ -143,6 +143,57 @@ jobs:
             $shell = "HKCU:\Software\Classes\$class\shell"
             if ((Test-Path "$shell\FilePika.Open") -or ((Get-Item $shell).GetValue('') -eq 'FilePika.Open')) { throw 'Shell cleanup failed' }
           }
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc make diffutils tar xz curl
+      - name: Build and test FFmpeg on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash packaging/build-ffmpeg.sh
+      - name: Build and test FFmpeg on Unix
+        if: runner.os != 'Windows'
+        run: |
+          if [[ "$TARGET" == x86_64-apple-darwin ]]; then
+            arch -x86_64 /bin/bash packaging/build-ffmpeg.sh
+            for tool in ffmpeg ffprobe; do lipo "target/media/$tool" -verify_arch x86_64; done
+          else
+            bash packaging/build-ffmpeg.sh
+          fi
+      - name: Compile Media edition
+        env:
+          FILEPIKA_RELEASE: ${{ needs.version.outputs.number }}
+          FILEPIKA_MEDIA_DIR: ${{ github.workspace }}/target/media
+        run: cargo build --locked --release --target "$TARGET" -p filepika
+      - name: Verify embedded tools and package Media edition
+        run: |
+          binary="target/$TARGET/release/filepika"
+          case "$RUNNER_OS" in
+            Windows)
+              cp "$binary.exe" out/FilePika-Windows-x64-Media.exe
+              ;;
+            macOS)
+              "$binary" --check-media-tools
+              sh packaging/package.sh macos "$binary"
+              ditto -c -k --keepParent target/release/FilePika.app "out/FilePika-$PLATFORM-Media.zip"
+              ;;
+            Linux)
+              "$binary" --check-media-tools
+              cp "$binary" FilePika/filepika
+              tar -czf out/FilePika-Linux-x64-Media.tar.gz FilePika
+              cp target/media/ffmpeg-*.tar.xz packaging/build-ffmpeg.sh out/
+              cp target/media/ffmpeg-*/COPYING.LGPLv2.1 out/FFmpeg-LICENSE.txt
+              ;;
+          esac
+      - name: Verify Windows Media and build installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = 'out/FilePika-Windows-x64-Media.exe'
+          $check = Start-Process $exe -ArgumentList '--check-media-tools' -Wait -PassThru -WindowStyle Hidden
+          if ($check.ExitCode) { throw 'Embedded media tools failed' }
+          ./packaging/windows/package.ps1 -Media -Binary $exe -Version $env:VERSION -OutputDir out
       - uses: actions/upload-artifact@v4
         with:
           name: FilePika-${{ matrix.name }}
@@ -205,7 +256,10 @@ jobs:
         shell: bash
         run: |
           files=(FilePika-Windows-x64.exe FilePika-Windows-x64-Setup.exe FilePika-Linux-x64.tar.gz
-                 FilePika-macOS-Apple-Silicon.zip FilePika-macOS-Intel.zip)
+                 FilePika-macOS-Apple-Silicon.zip FilePika-macOS-Intel.zip
+                 FilePika-Windows-x64-Media.exe FilePika-Windows-x64-Media-Setup.exe FilePika-Linux-x64-Media.tar.gz
+                 FilePika-macOS-Apple-Silicon-Media.zip FilePika-macOS-Intel-Media.zip
+                 ffmpeg-8.1.4.tar.xz FFmpeg-LICENSE.txt build-ffmpeg.sh)
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           if gh release view "$TAG" --json isDraft --jq '.isDraft' > draft; then
@@ -223,4 +277,4 @@ jobs:
           fi
           gh release create "$TAG" "${files[@]}" SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "FilePika $TAG" --latest="$promote" \
-            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Verify downloads with SHA256SUMS.txt. [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING.md)"
+            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Choose Standard (smaller, uses system tools for video) or Media (includes FFmpeg and FFprobe from FFmpeg 8.1.4 under LGPL v2.1 or later, source, license and build script attached). Verify downloads with SHA256SUMS.txt. [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING.md)"

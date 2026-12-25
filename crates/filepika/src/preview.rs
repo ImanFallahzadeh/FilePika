@@ -15,7 +15,7 @@ pub(super) enum Content {
     Unavailable,
 }
 
-fn picture(path: &Path) -> bool {
+pub(super) fn picture(path: &Path) -> bool {
     matches!(
         path.extension()
             .and_then(|s| s.to_str())
@@ -26,7 +26,7 @@ fn picture(path: &Path) -> bool {
     )
 }
 
-fn decode(path: &Path, large: bool) -> Option<Content> {
+fn checked_file(path: &Path) -> Option<(fs::File, fs::Metadata)> {
     let meta = fs::symlink_metadata(path).ok()?;
     if !meta.is_file() {
         return None;
@@ -39,6 +39,13 @@ fn decode(path: &Path, large: bool) -> Option<Content> {
         }
     }
     let file = fs::File::open(path).ok()?;
+    Some((file, meta))
+}
+pub(super) fn available(path: &Path) -> bool {
+    checked_file(path).is_some()
+}
+fn decode(path: &Path, large: bool) -> Option<Content> {
+    let (file, meta) = checked_file(path)?;
     if !picture(path) {
         if !large {
             return None;
@@ -62,6 +69,13 @@ fn decode(path: &Path, large: bool) -> Option<Content> {
         }
         return Some(Content::Text(text.into(), truncated));
     }
+    scaled_picture(file, meta, if large { 800 } else { 160 }, 0)
+}
+pub(super) fn full_picture(path: &Path, rotation: u8) -> Option<Content> {
+    let (file, meta) = checked_file(path)?;
+    scaled_picture(file, meta, 3072, rotation)
+}
+fn scaled_picture(file: fs::File, meta: fs::Metadata, edge: u32, rotation: u8) -> Option<Content> {
     if meta.len() > 64 * 1024 * 1024 {
         return None;
     }
@@ -93,13 +107,19 @@ fn decode(path: &Path, large: bool) -> Option<Content> {
         decoded.apply_orientation(orientation);
     }
     let (w, h) = (decoded.width(), decoded.height());
-    let edge = if large { 800 } else { 160 };
+
     let mut scaled = if w.max(h) > edge {
         decoded.thumbnail(edge, edge)
     } else {
         decoded
     }
     .into_rgba8();
+    scaled = match rotation % 4 {
+        1 => image::imageops::rotate90(&scaled),
+        2 => image::imageops::rotate180(&scaled),
+        3 => image::imageops::rotate270(&scaled),
+        _ => scaled,
+    };
     for pixel in scaled.pixels_mut() {
         pixel.0.swap(0, 2);
     }

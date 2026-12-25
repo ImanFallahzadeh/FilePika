@@ -18,6 +18,7 @@ enum PaletteAction {
     Hidden,
     Search,
     InstantSearch,
+    QuickLook,
     Activity,
     Plugins,
     Encryption,
@@ -119,6 +120,9 @@ impl Workspace {
             "Ctrl+Shift+F",
             InstantSearch,
         );
+        if count > 0 {
+            add("Quick Look", "Space", QuickLook);
+        }
         add("Toggle grid / list view", "Ctrl+G", Grid);
         add("Toggle preview panel", "Alt+P", Preview);
         add("Toggle hidden files", "Ctrl+H", Hidden);
@@ -183,6 +187,7 @@ impl Workspace {
             Encryption => self.open_encryption(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
+            QuickLook => self.quick_open(cx),
             InstantSearch => self.open_instant(cx),
             Terminal(selected) => self.open_terminal(selected, cx),
             Console => self.show_console(cx),

@@ -16,6 +16,7 @@ mod palette;
 mod plugins;
 mod properties;
 mod queue;
+mod quick;
 mod terminal;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
@@ -36,6 +37,7 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
+    quick: Option<quick::Look>,
     encryption: Option<encryption::Dialog>,
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
@@ -219,6 +221,10 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.ops.quick.is_some() {
+            self.quick_key(e, cx);
+            return;
+        }
         if self.ops.encryption.is_some() {
             self.encryption_key(e, cx);
             return;
@@ -400,6 +406,16 @@ impl Workspace {
             return;
         }
         let primary = k.modifiers.control || k.modifiers.platform;
+        if !primary && !k.modifiers.shift && k.key == "space" {
+            let tab = self.panes[self.active].read(cx).current();
+            if !tab.recursive && tab.query.is_empty() && tab.selected.is_some() {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.quick_open(cx);
+                }
+                return;
+            }
+        }
         if !primary && k.key == "f10" {
             cx.stop_propagation();
             if !e.is_held {
@@ -625,6 +641,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.ops.network.is_some()
+            || self.ops.quick.is_some()
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
             || self.ops.archive.is_some()
@@ -657,6 +674,7 @@ impl Workspace {
             || self.ops.prompt.is_some()
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
+            || self.ops.quick.is_some()
             || self.ops.activity.is_some()
             || self.ops.rules.is_some()
             || self.ops.organize.is_some()
@@ -1057,6 +1075,9 @@ impl Workspace {
         if count == 1 {
             options.push(("Open", "Enter", None));
         }
+        if count == 1 && !folder {
+            options.push(("Quick Look", "Space", None));
+        }
         if folder {
             options.push(("Open in new tab", "Ctrl+Enter", None));
         }
@@ -1110,7 +1131,13 @@ impl Workspace {
             options.retain(|(label, _, _)| {
                 matches!(
                     *label,
-                    "Open" | "Open in new tab" | "Copy" | "Select all" | "Properties" | "Refresh"
+                    "Open"
+                        | "Quick Look"
+                        | "Open in new tab"
+                        | "Copy"
+                        | "Select all"
+                        | "Properties"
+                        | "Refresh"
                 )
             });
         } else if count > 0 {
@@ -1181,6 +1208,10 @@ impl Workspace {
                         cx.notify();
                         if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
                             s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "Quick Look" {
+                            s.quick_open(cx);
                             return;
                         }
                         if label == "Plugins…" {
@@ -1422,6 +1453,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(look) = &self.ops.quick {
+            return Some(look.card(t, cx));
         }
         if let Some(d) = &self.ops.encryption {
             return Some(d.card(t, cx));
