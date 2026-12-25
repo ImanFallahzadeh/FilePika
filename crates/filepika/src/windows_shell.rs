@@ -1,9 +1,14 @@
 use std::{env, ffi::OsString, io, path::Path};
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
-use winreg::{HKCU, RegKey, transaction::Transaction};
+use winreg::{
+    HKCU, RegKey, enums::KEY_READ, enums::KEY_WRITE, transaction::Transaction, types::ToRegValue,
+};
 pub mod shortcut;
 
 const VERB: &str = "FilePika.Open";
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const STARTUP_VALUE: &str = "FilePika Default File Manager";
+const STARTUP_ARG: &str = "--shell-at-sign-in";
 const CLASSES: [&str; 2] = [
     r"Software\Classes\Directory\shell",
     r"Software\Classes\Drive\shell",
@@ -24,6 +29,11 @@ fn optional<T>(r: io::Result<T>) -> io::Result<Option<T>> {
 }
 
 fn installed() -> io::Result<OsString> {
+    if crate::updater::packaged() {
+        return Err(io::Error::other(
+            "Shell integration requires the standalone installer.",
+        ));
+    }
     let exe = env::current_exe()?;
     let dir = dirs::data_local_dir()
         .ok_or_else(|| io::Error::other("No local app directory"))?
@@ -74,7 +84,44 @@ pub fn current() -> io::Result<Option<Mode>> {
     read_mode(&HKCU, Path::new(&installed()?))
 }
 
-// One transaction covers both classes, including the exact previous registry
+fn startup_command(exe: &Path) -> OsString {
+    let mut cmd = OsString::from("\"");
+    cmd.push(exe);
+    cmd.push("\" ");
+    cmd.push(STARTUP_ARG);
+    cmd
+}
+
+fn configure_startup(root: &RegKey, exe: &Path, enable: bool, tx: &Transaction) -> io::Result<()> {
+    let cmd = startup_command(exe);
+    let run = if enable {
+        root.create_subkey_transacted(RUN, tx)?.0
+    } else {
+        let Some(run) =
+            optional(root.open_subkey_transacted_with_flags(RUN, tx, KEY_READ | KEY_WRITE))?
+        else {
+            return Ok(());
+        };
+        run
+    };
+    match optional(run.get_raw_value(STARTUP_VALUE))? {
+        Some(value) if value == cmd.to_reg_value() => {
+            if !enable {
+                run.delete_value(STARTUP_VALUE)?;
+            }
+        }
+        Some(_) if enable => {
+            return Err(io::Error::other(
+                "Another command owns the FilePika sign-in entry.",
+            ));
+        }
+        None if enable => run.set_value(STARTUP_VALUE, &cmd)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+// One transaction covers startup and both classes, including the exact previous registry
 // value. An absent value means "inherit the machine setting", not an empty string.
 fn configure(root: &RegKey, exe: &Path, mode: Mode) -> io::Result<()> {
     let tx = Transaction::new()?;
@@ -117,6 +164,7 @@ fn configure(root: &RegKey, exe: &Path, mode: Mode) -> io::Result<()> {
                 .set_value("", &command(exe))?;
         }
     }
+    configure_startup(root, exe, mode == Mode::Default, &tx)?;
     tx.commit()
 }
 
@@ -127,7 +175,8 @@ pub fn apply(mode: Mode) -> io::Result<()> {
     Ok(())
 }
 
-pub fn installer_action() {
+// Returns true when the first argument is a validated sign-in launch rather than a folder.
+pub fn installer_action() -> bool {
     let mode = match env::args_os()
         .nth(1)
         .and_then(|v| v.into_string().ok())
@@ -136,11 +185,23 @@ pub fn installer_action() {
         Some("--shell-default") => Mode::Default,
         Some("--shell-menu") => Mode::Menu,
         Some("--shell-remove") => finish(shortcut::set(false).and_then(|_| apply(Mode::Off))),
+        Some("--shell-sync-startup") => finish(installed().and_then(|exe| {
+            let exe = Path::new(&exe);
+            let enable = read_mode(&HKCU, exe)? == Some(Mode::Default);
+            let tx = Transaction::new()?;
+            configure_startup(&HKCU, exe, enable, &tx)?;
+            tx.commit()
+        })),
+        Some(STARTUP_ARG) => match current() {
+            Ok(Some(Mode::Default)) => return true,
+            Ok(_) => finish(Ok(())),
+            Err(error) => finish(Err(error)),
+        },
         Some("--win-e-on") => finish(shortcut::set(true)),
         Some("--win-e-off") => finish(shortcut::set(false)),
         Some("--win-e-pause") => finish(shortcut::pause()),
         Some("--win-e-listen") => finish(shortcut::listen()),
-        _ => return,
+        _ => return false,
     };
     finish(apply(mode))
 }
@@ -152,6 +213,15 @@ fn finish(result: io::Result<()>) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_command_quotes_the_installed_path() {
+        assert_eq!(
+            startup_command(Path::new(r"C:\My Apps\FilePika\filepika.exe")),
+            r#""C:\My Apps\FilePika\filepika.exe" --shell-at-sign-in"#
+        );
+    }
+
     #[test]
     fn shell_round_trip() -> io::Result<()> {
         let path = format!(r"Software\FilePikaTest-{}", std::process::id());
@@ -161,21 +231,34 @@ mod tests {
         dir.set_value("", &"old")?;
         configure(&root, exe, Mode::Menu)?;
         assert!(read_mode(&root, exe)? == Some(Mode::Menu));
+        assert!(optional(root.open_subkey(RUN))?.is_none());
         assert_eq!(dir.get_value::<String, _>("")?, "old");
         configure(&root, exe, Mode::Default)?;
         configure(&root, exe, Mode::Default)?;
         assert!(read_mode(&root, exe)? == Some(Mode::Default));
+        let run = root.create_subkey(RUN)?.0;
+        assert_eq!(
+            run.get_value::<OsString, _>(STARTUP_VALUE)?,
+            startup_command(exe)
+        );
         let drive = root.open_subkey(CLASSES[1])?;
         assert_eq!(drive.get_value::<String, _>("")?, VERB);
         configure(&root, exe, Mode::Menu)?;
+        assert!(optional(run.get_raw_value(STARTUP_VALUE))?.is_none());
         assert_eq!(dir.get_value::<String, _>("")?, "old");
         assert!(optional(drive.get_raw_value(""))?.is_none());
         configure(&root, exe, Mode::Default)?;
         dir.set_value("", &"other")?;
         configure(&root, exe, Mode::Off)?;
+        assert!(optional(run.get_raw_value(STARTUP_VALUE))?.is_none());
         assert_eq!(dir.get_value::<String, _>("")?, "other");
         assert!(optional(drive.get_raw_value(""))?.is_none());
         assert!(read_mode(&root, exe)? == Some(Mode::Off));
+        run.set_value(STARTUP_VALUE, &"unrelated")?;
+        assert!(configure(&root, exe, Mode::Default).is_err());
+        assert!(read_mode(&root, exe)? == Some(Mode::Off));
+        configure(&root, exe, Mode::Off)?;
+        assert_eq!(run.get_value::<String, _>(STARTUP_VALUE)?, "unrelated");
         let foreign = root
             .create_subkey(format!(r"{}\{VERB}\command", CLASSES[1]))?
             .0;

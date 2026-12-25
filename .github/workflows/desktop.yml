@@ -150,6 +150,39 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  store:
+    name: Prepare Microsoft Store package
+    needs: package
+    runs-on: windows-2025
+    env:
+      STORE_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+      STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+      STORE_DISPLAY: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: FilePika-Windows-x64
+          path: portable
+      - name: Validate MSIX and prepare upload when identity is configured
+        shell: pwsh
+        run: |
+          $exe = 'portable/FilePika-Windows-x64.exe'
+          if (!$env:STORE_NAME -and !$env:STORE_PUBLISHER -and !$env:STORE_DISPLAY) {
+            ./packaging/windows/store/package.ps1 -Preview -Binary $exe
+          } else {
+            ./packaging/windows/store/package.ps1 -Binary $exe -IdentityName $env:STORE_NAME -Publisher $env:STORE_PUBLISHER -PublisherDisplayName $env:STORE_DISPLAY
+          }
+      - uses: actions/upload-artifact@v4
+        if: env.STORE_NAME != ''
+        with:
+          name: MicrosoftStore-x64
+          path: target/store/*.msixupload
+          if-no-files-found: error
+          compression-level: 0
+
   publish:
     name: Publish downloads
     needs: [version, package]

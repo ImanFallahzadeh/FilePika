@@ -38,6 +38,8 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 
 ## Windows setup
 
+For the MSIX build and submission instructions, see [Microsoft Store packaging](packaging/windows/store/README.md). Store packages use Store updates. The folder defaults and Win+E settings below require the standalone installer.
+
 Choose `FilePika-Windows-x64-Setup.exe` from [Releases](https://github.com/ImanFallahzadeh/FilePika/releases) for a per-user installation, or `FilePika-Windows-x64.exe` for portable use. Close FilePika before upgrading. Setup offers Start menu and desktop shortcuts and leaves folder associations unchanged unless you opt in.
 
 Use **Settings → Windows** in the installed copy to switch modes.

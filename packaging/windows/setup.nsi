@@ -75,7 +75,7 @@ Function Options
   ${NSD_Check} $0
   ${NSD_CreateRadioButton} 8u 69u 94% 13u "Add Open in FilePika to the right-click menu only"
   Pop $Menu
-  ${NSD_CreateRadioButton} 8u 87u 94% 13u "Make FilePika the default for folders and drives and add the menu"
+  ${NSD_CreateRadioButton} 8u 87u 94% 13u "Make FilePika the default and open it at Windows sign-in"
   Pop $DefaultHandler
   ${NSD_CreateCheckbox} 0 114u 100% 22u "Open FilePika with Win+E (start a background listener at sign-in)"
   Pop $WinEBox
@@ -86,6 +86,7 @@ Function Options
 FunctionEnd
 
 Function SaveOptions
+  StrCpy $Mode "--shell-sync-startup"
   ${NSD_GetState} $WinEBox $WantWinE
   ${NSD_GetState} $DesktopBox $WantDesktop
   ${NSD_GetState} $StartBox $WantStart
@@ -133,13 +134,14 @@ Section
     CreateShortcut "$SMPROGRAMS\FilePika.lnk" "$INSTDIR\filepika.exe"
     WriteRegDWORD HKCU "${KEY}" "Start" 1
   ${EndIf}
-  ${If} $Mode != ""
-    StrCpy $0 1
-    ExecWait '"$INSTDIR\filepika.exe" $Mode' $0
-    ${If} $0 != 0
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Installed FilePika, but Windows integration failed. Try Settings > Windows." /SD IDOK
-      SetErrorLevel 1
-    ${EndIf}
+  ${If} $Mode == ""
+    StrCpy $Mode "--shell-sync-startup"
+  ${EndIf}
+  StrCpy $0 1
+  ExecWait '"$INSTDIR\filepika.exe" $Mode' $0
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Installed FilePika, but Windows integration failed. Try Settings > Windows." /SD IDOK
+    SetErrorLevel 1
   ${EndIf}
   StrCpy $0 0
   ${If} $WantWinE == ${BST_CHECKED}
