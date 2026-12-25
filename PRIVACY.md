@@ -15,6 +15,10 @@ FilePika reads directory listings and file metadata to display folders. Previews
 
 The JSON files are plain text and the SQLite cache is unencrypted. On Windows the configuration directory is under `%APPDATA%` and the local data and cache directories are under `%LOCALAPPDATA%`. To remove all records, close FilePika and delete the listed JSON files and the InstantSearch cache directory. The Windows uninstaller leaves user data and versioned update backups in place.
 
+### Quick Look
+
+Quick Look reads the selected file on your device. Images, PDFs, audio and code are decoded in the application. For video, FilePika starts local FFprobe and FFmpeg processes with the selected path and receives decoded video and audio through pipes. The path may be visible to other local process-monitoring tools. Quick Look does not save playback positions or edit source files.
+
 ### Encryption and plugins
 
 Encryption runs locally and leaves the original items in place. FilePika does not save encryption passphrases in settings or history. If you paste a passphrase, it may remain in the system clipboard or clipboard history. Output names can reveal the original filename and may appear in the local search index. Decryption stages plaintext in a temporary file beside the input before publishing the result. An abnormal shutdown may leave temporary data behind.

@@ -25,6 +25,9 @@ ureq = "3"
 semver = "1"
 sha2 = "0.11"
 renamore = "0.3.2"
+hayro = "0.10.0"
+syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-all"] }
 
 [dev-dependencies]
 gpui = { version = "0.3", features = ["test-support"] }

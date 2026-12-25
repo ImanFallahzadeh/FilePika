@@ -24,7 +24,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | --- | --- |
 | **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
-| **Preview files** | Toggle Grid with Ctrl+G and open Preview with Alt+P. Each tab remembers both settings. |
+| **Preview files** | Press Space for Quick Look, Ctrl+G for Grid or Alt+P for the preview panel. |
 | **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
 | **Folder tree** | Expand a drive or folder with its arrow. Click a folder to open it, or Ctrl-click (Cmd-click on macOS) to open a tab. |
 | **Session restore** | Enable **Settings → Browsing → Restore tabs and panes** to reopen folders, display options and the active pane at the next normal launch. Opening a specific path bypasses the saved session. |
@@ -225,6 +225,21 @@ Click **Preview** or press <kbd>Alt</kbd> + <kbd>P</kbd> to inspect the selectio
 - **Images** display a still preview and dimensions for PNG, JPEG, GIF, WebP and BMP. Files over 64 MiB and images that exceed decoding limits fall back to an icon and file details.
 - **Text and source code** show the first 8 KiB of UTF-8 text. Binary files and unsupported formats show file details.
 - **Refresh** with F5 after editing files in another app. Thumbnails are generated in the background and cached in memory.
+
+### Quick Look
+
+Select a local file in list or grid view and press **Space**. You can also choose **Quick Look** from the context menu or command palette. Space remains available for typing in active search filters. Use the left and right arrows to cycle through visible files in display order. Press **Space** or **Esc** to close the viewer and stop playback.
+
+| Preview | Controls |
+| --- | --- |
+| Images | **+** and **−** or Ctrl/Cmd + wheel zoom from 25% to 400% of fit. **0** resets the view. **R** rotates clockwise. **S** starts or stops the three-second slideshow, skipping other file types. |
+| PDF | **↑** and **↓** or Page Up and Page Down change pages. Zoom works like image zoom. Pages are rendered on demand for PDFs up to 128 MiB. |
+| Audio and video | **K** plays or pauses. **J** and **L** seek ten seconds. Click the timeline to jump or use the volume controls. Playback starts paused. |
+| Text and code | Scroll UTF-8 source with line numbers and syntax highlighting for recognized languages. The preview is limited to 64 KiB or 1,200 lines. Very long lines are shortened. |
+
+Image rotation and zoom affect the preview only. Password-protected PDFs require a separate reader. Built-in audio decoding covers common formats such as MP3, WAV, FLAC and Ogg Vorbis.
+
+**Video setup** requires both `ffmpeg` and `ffprobe` on PATH. Install them from a trusted [FFmpeg distribution](https://ffmpeg.org/download.html) and restart FilePika. On macOS, the viewer also checks the Homebrew bin directories. Video is decoded into a 960 × 540 preview at 24 fps with a stereo audio track when available. FilePika does not bundle FFmpeg.
 
 ## System clipboard and native drag and drop
 
