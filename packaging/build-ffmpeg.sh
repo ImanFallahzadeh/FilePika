@@ -18,7 +18,7 @@ suffix=
 option=--cc=cc
 case "$(uname -s)" in
     MINGW*) suffix=.exe; option=--extra-ldflags=-static;;
-    Darwin) option=--cc=clang;;
+    Darwin) option="--cc=clang -arch $(uname -m)";;
 esac
 ./configure "$option" --disable-autodetect --disable-network --disable-doc --disable-debug \
     --disable-ffplay --disable-shared --enable-static --disable-x86asm \
@@ -26,14 +26,17 @@ esac
     --enable-protocol=file,pipe --enable-indev=lavfi \
     --enable-demuxer=mov,matroska,avi,flv,mpegps,mpegts,asf,ogg \
     --enable-muxer=rawvideo,pcm_f32le,mp4 --enable-encoder=rawvideo,pcm_f32le,mpeg4,aac \
-    --enable-decoder=h264,hevc,mpeg4,mpeg1video,mpeg2video,mjpeg,prores,vp8,vp9,theora,flv,h263,wmv1,wmv2,wmv3,vc1,rawvideo,wrapped_avframe,aac,aac_latm,mp3,mp3float,mp2,ac3,eac3,vorbis,opus,flac,wmav1,wmav2,pcm_s16le,pcm_s24le,pcm_f32le,pcm_s16be \
+    --enable-decoder=h264,hevc,mpeg4,mpeg1video,mpeg2video,mjpeg,prores,vp8,vp9,theora,flv,h263,wmv1,wmv2,wmv3,vc1,rawvideo,wrapped_avframe,aac,aac_latm,mp3,mp3float,mp2,ac3,eac3,vorbis,opus,flac,wmav1,wmav2,pcm_u8,pcm_s16le,pcm_s24le,pcm_f32le,pcm_s16be \
     --enable-parser=h264,hevc,mpeg4video,mpegvideo,vp8,vp9,aac,mpegaudio,ac3,opus,flac,vorbis,vc1 \
     --enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb \
     --enable-filter=scale,pad,fps,format,aformat,aresample,anull,null,trim,atrim,transpose,hflip,vflip,color,anullsrc
 make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)" "ffmpeg$suffix" "ffprobe$suffix"
 for name in ffmpeg ffprobe; do
     cp "$name$suffix" "../$name$suffix"
-    if [[ $(uname -s) == Darwin ]]; then codesign --force --sign - "../$name"; fi
+    if [[ $(uname -s) == Darwin ]]; then
+        lipo "../$name" -verify_arch "$(uname -m)"
+        codesign --force --sign - "../$name"
+    fi
 done
 cd ..
 ./ffmpeg -L 2>&1 | grep 'Lesser General Public License'

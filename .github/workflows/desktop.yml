@@ -37,7 +37,7 @@ jobs:
           - { name: Windows-x64, os: windows-2025, target: x86_64-pc-windows-msvc }
           - { name: Linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
           - { name: macOS-Apple-Silicon, os: macos-15, target: aarch64-apple-darwin }
-          - { name: macOS-Intel, os: macos-15-intel, target: x86_64-apple-darwin }
+          - { name: macOS-Intel, os: macos-15, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -154,7 +154,13 @@ jobs:
         run: bash packaging/build-ffmpeg.sh
       - name: Build and test FFmpeg on Unix
         if: runner.os != 'Windows'
-        run: bash packaging/build-ffmpeg.sh
+        run: |
+          if [[ "$TARGET" == x86_64-apple-darwin ]]; then
+            arch -x86_64 /bin/bash packaging/build-ffmpeg.sh
+            for tool in ffmpeg ffprobe; do lipo "target/media/$tool" -verify_arch x86_64; done
+          else
+            bash packaging/build-ffmpeg.sh
+          fi
       - name: Compile Media edition
         env:
           FILEPIKA_RELEASE: ${{ needs.version.outputs.number }}
