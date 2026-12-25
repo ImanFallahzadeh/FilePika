@@ -72,10 +72,14 @@ enum Scope {
 
 impl Workspace {
     pub(in crate::panes) fn open_instant(&mut self, cx: &mut Context<Self>) {
+        self.open_smart(String::new(), cx);
+    }
+
+    pub(in crate::panes) fn open_smart(&mut self, query: String, cx: &mut Context<Self>) {
         self.ops.menu = None;
         let search = &mut self.ops.instant;
         search.visible = true;
-        search.input = Some(field(String::new()));
+        search.input = Some(field(query));
         self.run_instant(cx);
     }
 
@@ -94,6 +98,26 @@ impl Workspace {
         search.error = None;
         let Some(input) = &search.input else { return };
         let text = input.text.clone();
+        let tags = text
+            .split_whitespace()
+            .filter_map(|word| {
+                let word = word.to_lowercase();
+                let name = word.strip_prefix("tag:")?;
+                let tag = cx
+                    .global::<Library>()
+                    .tags
+                    .iter()
+                    .find(|t| t.name.to_lowercase() == name)?;
+                // Instant Search only indexes paths representable as SQLite text.
+                let paths = tag
+                    .paths
+                    .iter()
+                    .filter(|p| p.to_str().is_some())
+                    .cloned()
+                    .collect();
+                Some((name.to_owned(), paths))
+            })
+            .collect();
         let file = search.file();
         let control = Arc::new(Control::default());
         search.query = Some(control.clone());
@@ -111,7 +135,7 @@ impl Workspace {
             let token = control.clone();
             let found = cx
                 .background_executor()
-                .spawn(async move { instant::find(&file?, &text, token) })
+                .spawn(async move { instant::find_tagged(&file?, &text, token, &tags) })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 if control.cancelled() {
@@ -383,6 +407,17 @@ impl Workspace {
             );
         }
         let input = s.input.as_ref().unwrap();
+        if !input.text.trim().is_empty()
+            && s.error.is_none()
+            && s.query.is_none()
+            && !s.roots.is_empty()
+        {
+            let query = input.text.clone();
+            actions = actions.child(
+                button("save-smart", "Save smart folder", t)
+                    .on_click(cx.listener(move |s, _, _, cx| s.save_smart(query.clone(), cx))),
+            );
+        }
         let mut list = div()
             .flex()
             .flex_col()
@@ -509,7 +544,7 @@ impl Workspace {
             )
             .child(input.input(t))
             .child(div().text_xs().text_color(rgb(t.muted)).child(
-                "Name   ext:pdf   path:work   size:>1mb   after:2026-01-01   before:2027-01-01",
+                "Name   tag:work   ext:pdf   path:work   size:>1mb   after:2026-01-01   before:2027-01-01",
             ))
             .child(actions)
             .child(
@@ -542,6 +577,52 @@ impl Workspace {
 mod tests {
     use super::Workspace;
     use gpui::{Modifiers, TestAppContext};
+
+    #[gpui::test]
+    fn tag_and_reopen_live_smart_folder(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("files");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("photo.jpg"), "image").unwrap();
+        std::fs::write(root.join("report.txt"), "text").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(root.clone(), w, cx));
+        ws.update(cx, |s, _| {
+            s.ops.instant.cache = Some(tmp.path().join("cache/index.db"))
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-a ctrl-shift-g w o r k");
+        cx.run_until_parked();
+        let color = cx.debug_bounds("tag-color-2").unwrap().center();
+        cx.simulate_click(color, Modifiers::none());
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        ws.read_with(cx, |_, cx| {
+            let tags = &cx.global::<super::Library>().tags;
+            assert_eq!(tags[0].paths.len(), 2);
+            assert_eq!(tags[0].color, 0xf2bd40);
+        });
+        for id in ["tag-0", "index-folder", "save-smart"] {
+            let point = cx
+                .debug_bounds(id)
+                .unwrap_or_else(|| panic!("Missing {id}"))
+                .center();
+            cx.simulate_click(point, Modifiers::none());
+            cx.run_until_parked();
+        }
+        cx.simulate_keystrokes("m i n e enter escape");
+        cx.run_until_parked();
+        let open = cx.debug_bounds("smart-0").unwrap().center();
+        cx.simulate_click(open, Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("instant-result-1").is_some());
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        let remove = cx.debug_bounds("remove-smart-0").unwrap().center();
+        cx.simulate_click(remove, Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("smart-0").is_none());
+        assert!(root.join("photo.jpg").exists());
+    }
 
     #[gpui::test]
     fn instant_search_keyboard_and_cached_navigation(cx: &mut TestAppContext) {

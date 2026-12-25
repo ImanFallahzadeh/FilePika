@@ -467,6 +467,72 @@ impl Browser {
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::InstantSearch))),
             )
             .child(self.drive_section(t, cx));
+        let lib = cx.global::<Library>();
+        let heading = |label: &'static str| {
+            div()
+                .mt_3()
+                .mb_1()
+                .px_3()
+                .text_xs()
+                .text_color(rgb(t.muted))
+                .child(label)
+        };
+        let places = places
+            .when(!lib.smart.is_empty(), |s| s.child(heading("SMART FOLDERS")))
+            .children(lib.smart.iter().enumerate().map(|(i, (name, query))| {
+                let query = query.clone();
+                let key = name.clone();
+                row()
+                    .child(
+                        row()
+                            .id(("smart", i))
+                            .debug_selector(move || format!("smart-{i}"))
+                            .flex_1()
+                            .min_w_0()
+                            .rounded_md()
+                            .px_3()
+                            .h(px(32.))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(rgb(t.hover)))
+                            .child(icon(SEARCH, t.purple))
+                            .child(div().truncate().child(name.clone()))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(PaneEvent::Smart(query.clone()))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(("remove-smart", i))
+                            .debug_selector(move || format!("remove-smart-{i}"))
+                            .px_2()
+                            .cursor_pointer()
+                            .text_color(rgb(t.muted))
+                            .hover(move |s| s.text_color(rgb(t.error)))
+                            .child("×")
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                let lib = cx.global_mut::<Library>();
+                                lib.smart.retain(|(name, _)| name != &key);
+                                lib.save();
+                            })),
+                    )
+            }))
+            .when(!lib.tags.is_empty(), |s| s.child(heading("TAGS")))
+            .children(lib.tags.iter().enumerate().map(|(i, tag)| {
+                let query = format!("tag:{}", tag.name);
+                row()
+                    .id(("tag", i))
+                    .debug_selector(move || format!("tag-{i}"))
+                    .rounded_md()
+                    .px_3()
+                    .h(px(32.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(t.hover)))
+                    .child(div().size(px(10.)).rounded_full().bg(rgb(tag.color)))
+                    .child(div().flex_1().truncate().child(tag.name.clone()))
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(PaneEvent::Smart(query.clone()))),
+                    )
+            }));
         let places = places
             .child(self.saved_section(Section::Favorites, t, cx))
             .child(self.saved_section(Section::Bookmarks, t, cx))
@@ -829,7 +895,28 @@ impl Browser {
         let mut name = div()
             .min_w_0()
             .when(item.hidden, |el| el.text_color(rgb(t.muted)))
-            .child(div().truncate().child(item.name.clone()));
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .when(grid, |s| s.justify_center())
+                    .children(
+                        cx.global::<Library>()
+                            .tags
+                            .iter()
+                            .filter(|tag| tag.paths.contains(&item.path))
+                            .take(3)
+                            .map(|tag| {
+                                div()
+                                    .size(px(8.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(rgb(tag.color))
+                            }),
+                    )
+                    .child(div().truncate().child(item.name.clone())),
+            );
         if self.current().recursive
             && let Some(parent) = item.path.parent()
             && let Ok(relative) = parent.strip_prefix(self.current().history.current())

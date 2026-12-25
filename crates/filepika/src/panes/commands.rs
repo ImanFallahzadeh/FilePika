@@ -8,6 +8,7 @@ mod conflict;
 mod console;
 mod instant;
 mod network;
+mod organize;
 mod palette;
 mod properties;
 mod queue;
@@ -32,6 +33,7 @@ use theme::Palette;
 #[derive(Default)]
 pub(super) struct Operations {
     instant: instant::Search,
+    organize: Option<organize::Dialog>,
     clipboard: Option<native::Files>,
     system: native::Bridge,
     network: Option<network::Panel>,
@@ -59,6 +61,7 @@ enum Command {
     Copy,
     Cut,
     Paste,
+    Tags,
     Rename,
     Trash,
 }
@@ -69,6 +72,7 @@ impl Command {
             Self::Copy => "Copy",
             Self::Cut => "Cut",
             Self::Paste => "Paste",
+            Self::Tags => "Tags & colors",
             Self::Rename => "Rename",
             Self::Trash => "Trash",
         }
@@ -204,6 +208,10 @@ impl Workspace {
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
+            return;
+        }
+        if self.ops.organize.is_some() {
+            self.organize_key(e, cx);
             return;
         }
         if self.ops.instant.visible {
@@ -418,6 +426,7 @@ impl Workspace {
             (true, "v") => Command::Paste,
             (true, "n") if k.modifiers.shift => Command::New,
             (false, "delete") => Command::Trash,
+            (true, "g") if k.modifiers.shift => Command::Tags,
             (false, "f2") => Command::Rename,
             (false, "escape")
                 if self.ops.clipboard.is_some()
@@ -490,12 +499,21 @@ impl Workspace {
             });
             return;
         }
-        let paths = tab.selected_paths();
+        // Tag every marked entry, including children of selected folders.
+        let paths = if cmd == Command::Tags {
+            tab.marked
+                .iter()
+                .map(|&i| tab.listing.entries[tab.visible[i]].path.clone())
+                .collect()
+        } else {
+            tab.selected_paths()
+        };
         let Some(path) = paths.first().cloned() else {
             self.ops.status = "Select an item first".into();
             return;
         };
         match cmd {
+            Command::Tags => self.edit_tags(paths, cx),
             Command::Copy | Command::Cut => {
                 let mode = if cmd == Command::Copy {
                     Transfer::Copy
@@ -600,6 +618,7 @@ impl Workspace {
     ) {
         if (self.ops.running.is_some() && !self.ops.queue.active())
             || self.ops.prompt.is_some()
+            || self.ops.organize.is_some()
             || self.ops.bulk.is_some()
             || self.ops.comparison.is_some()
             || self.ops.analysis.is_some()
@@ -1016,6 +1035,7 @@ impl Workspace {
             } else {
                 "Rename"
             };
+            options.push(("Tags & colors…", "Ctrl+Shift+G", Some(Command::Tags)));
             options.push((rename, "F2", Some(Command::Rename)));
             options.push(("Move to Trash", "Del", Some(Command::Trash)));
         }
@@ -1329,6 +1349,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(dialog) = &self.ops.organize {
+            return Some(dialog.card(t, cx));
         }
         if self.ops.instant.visible {
             return Some(self.instant_card(t, cx));

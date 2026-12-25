@@ -163,11 +163,26 @@ pub fn rebuild(
 }
 
 pub fn find(file: &Path, text: &str, control: Arc<Control>) -> Result<Results, String> {
+    find_tagged(file, text, control, &Default::default())
+}
+
+pub fn find_tagged(
+    file: &Path,
+    text: &str,
+    control: Arc<Control>,
+    tags: &std::collections::HashMap<String, std::collections::HashSet<PathBuf>>,
+) -> Result<Results, String> {
+    let mut required = Vec::new();
     let mut terms = Vec::new();
     let mut paths = Vec::new();
     for part in text.split_whitespace() {
         let word = part.to_lowercase();
-        if let Some(path) = word.strip_prefix("path:") {
+        if let Some(tag) = word.strip_prefix("tag:") {
+            if tag.is_empty() {
+                return Err("Try tag:work".into());
+            }
+            required.push(tags.get(tag));
+        } else if let Some(path) = word.strip_prefix("path:") {
             if path.is_empty() {
                 return Err("Try path:documents".into());
             }
@@ -228,12 +243,31 @@ pub fn find(file: &Path, text: &str, control: Arc<Control>) -> Result<Results, S
         );
         expression.push(')');
     }
-    let sql = if expression.is_empty() {
+    // Drive tag searches from the smallest set of paths, using the same
+    // primary-key lookup as the live indexer instead of scanning all files.
+    if required.iter().any(Option::is_none) {
+        return Ok(result);
+    }
+    let candidates = required
+        .iter()
+        .flatten()
+        .min_by_key(|set| set.len())
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let sql = if candidates.is_some() {
+        "SELECT f.name,f.path,f.folder,f.bytes,f.modified
+         FROM json_each(?1) AS tag
+         CROSS JOIN paths AS p ON p.path=tag.value
+         CROSS JOIN files AS f ON f.rowid=p.id"
+    } else if expression.is_empty() {
         "SELECT name,path,folder,bytes,modified FROM files WHERE instr(name,?1)>0"
     } else {
         "SELECT name,path,folder,bytes,modified FROM files WHERE files MATCH ?1"
     };
-    let key = if expression.is_empty() {
+    let key = if let Some(json) = &candidates {
+        json.as_str()
+    } else if expression.is_empty() {
         query.words.first().map_or("", String::as_str)
     } else {
         &expression
@@ -258,7 +292,11 @@ pub fn find(file: &Path, text: &str, control: Arc<Control>) -> Result<Results, S
         .map_err(|e| e.to_string())?;
     for row in rows {
         let e = row.map_err(|e| e.to_string())?;
-        if !query.matches(&e) {
+        if !required
+            .iter()
+            .all(|set| set.is_some_and(|paths| paths.contains(&e.path)))
+            || !query.matches(&e)
+        {
             continue;
         }
         if !paths.is_empty() {
@@ -282,6 +320,38 @@ pub fn find(file: &Path, text: &str, control: Arc<Control>) -> Result<Results, S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tags_apply_before_limit_and_intersect() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Docs");
+        let file = tmp.path().join("cache/files.db");
+        fs::create_dir(&root).unwrap();
+        for i in 0..=LIMIT {
+            fs::write(root.join(format!("{i}.txt")), "").unwrap();
+        }
+        rebuild(
+            &file,
+            std::slice::from_ref(&root),
+            &Control::default(),
+            |_| {},
+        )
+        .unwrap();
+        let first = find(&file, "ext:txt", Arc::default()).unwrap();
+        let path = (0..=LIMIT)
+            .map(|i| root.join(format!("{i}.txt")))
+            .find(|path| !first.hits.iter().any(|h| &h.path == path))
+            .unwrap();
+        let tags = [
+            ("work".into(), [path.clone()].into()),
+            ("red".into(), [path.clone()].into()),
+        ]
+        .into();
+        let hits = |q| find_tagged(&file, q, Arc::default(), &tags).unwrap().hits;
+        assert_eq!(hits("tag:WORK tag:red ext:txt")[0].path, path);
+        assert!(hits("tag:work tag:other").is_empty());
+        assert!(hits("tag:red ext:png").is_empty());
+    }
+
     #[test]
     fn instant_index_filters_and_rollback() {
         let temp = tempfile::tempdir().unwrap();

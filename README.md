@@ -169,6 +169,14 @@ Click **×** beside an entry to remove its shortcut. **Clear** removes the recen
 
 These lists are saved locally in plain text in `FilePika/library.json` under the current user's local data directory. This includes file paths and bookmarked search terms.
 
+## Tags, colors and smart folders
+
+Select local files or folders and press **Ctrl+Shift+G** (**Cmd+Shift+G** on macOS) or choose **Tags & colors** from the context menu. Enter a single-word tag, choose a color and press Enter. Use **Add** or **Remove** to change an existing tag on the selection. Click a tag name to change its color across the library. List and grid views show up to three color dots per item.
+
+Click a sidebar tag to search the active Instant Search index. Combine tags and filters, for example `tag:work tag:review ext:pdf path:reports`. Choose **Save smart folder**, give it a name and press Enter. Open it from the sidebar to run the saved query against the current index. Results follow live index updates. The **×** removes only the saved query.
+
+Tags are local to FilePika and follow moves and renames performed in the app. External renames can leave tags at the old path. Changing the indexed scope changes which results are available in smart folders.
+
 ## Instant Search
 
 Open **Instant Search** in the sidebar or press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS). Choose **Index this folder** for the active folder and its descendants, or **Index local drives** for a wider search. On Windows, the latter covers fixed drives. Each completed scan replaces the previous scope. Hidden entries and symbolic links are skipped.
@@ -248,6 +256,8 @@ Use **Cancel** or Esc during processing. FilePika stages output before publishin
 Copy, cut, rename and Trash support multiple items. A batch stops at the first error. Completed changes stay in place and a partial cut keeps the remaining paths on the clipboard.
 
 **Bulk rename** — Select multiple local items and press **F2** or choose **Bulk rename** from the context menu. The preview shows the first 100 changes in display order. Use `{name}` for the original stem and a number in braces for the counter. For example, `Trip-{007}` turns two JPEGs into `Trip-007.jpg` and `Trip-008.jpg`. Files keep their last extension and folders keep their full name with `{name}`.
+
+Choose **Replace** for literal, case-sensitive substitutions or **Regex** for regular expressions. Tab switches between fields. For example, find `^IMG_(\d+)$` and replace with `Trip-$1` to turn `IMG_0042.jpg` into `Trip-0042.jpg`. An empty replacement deletes matched text. Review the preview before pressing Enter. Use **Ctrl+Z** to undo.
 
 Press **Enter** to apply or **Esc** to cancel. Duplicate names in the same folder are rejected case-insensitively. FilePika checks for occupied destinations before starting, so swaps require an intermediate name. **Ctrl+Z** undoes the completed changes together.
 
