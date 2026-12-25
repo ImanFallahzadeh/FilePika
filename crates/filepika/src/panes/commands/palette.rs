@@ -18,6 +18,8 @@ enum PaletteAction {
     Hidden,
     Search,
     InstantSearch,
+    Activity,
+    Automation,
     Choose,
     Parent,
     Refresh,
@@ -87,6 +89,8 @@ impl Workspace {
             }
         }
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
+        add("File history", "", Activity);
+        add("Automation rules", "", Automation);
         add("Transfer queue", "F10", Queue);
         if !crate::updater::packaged() {
             add("Check for updates", "", Updates);
@@ -160,6 +164,8 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Activity => self.open_activity(cx),
+            Automation => self.open_rules(cx),
             InstantSearch => self.open_instant(cx),
             Terminal(selected) => self.open_terminal(selected, cx),
             Console => self.show_console(cx),

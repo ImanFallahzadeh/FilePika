@@ -7,6 +7,8 @@ mod session;
 pub(super) enum PaneEvent {
     ThisPc,
     InstantSearch,
+    FileHistory,
+    Automation,
     Smart(String),
     Archive(PathBuf),
     Network,
@@ -80,6 +82,8 @@ impl Workspace {
         };
         match event {
             PaneEvent::Smart(query) => self.open_smart(query.clone(), cx),
+            PaneEvent::FileHistory => self.open_activity(cx),
+            PaneEvent::Automation => self.open_rules(cx),
             PaneEvent::InstantSearch => self.open_instant(cx),
             PaneEvent::ThisPc => {
                 self.dashboard = true;

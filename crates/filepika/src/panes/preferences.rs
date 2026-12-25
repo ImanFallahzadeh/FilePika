@@ -208,7 +208,7 @@ impl Workspace {
                 [("hidden-off", "Hide", false), ("hidden-on", "Show", true)]
             );
             choices!(
-                "Record recent files",
+                "Record recents and file history",
                 private,
                 [("recent-off", "Off", true), ("recent-on", "On", false)]
             );

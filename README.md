@@ -151,7 +151,7 @@ Open **Settings** in the sidebar or press **Ctrl+,** (**Cmd+,** on macOS). Chang
 - **Appearance** applies to both panes immediately. Pick dark or light mode, an orange, blue, mint or violet accent, and standard or compact list spacing. Recursive search keeps space for the parent folder.
 - **Browsing** lets you start in Home, Downloads or Documents. An explicit launch path takes priority. An unavailable startup folder falls back to Home.
 - Choose list or grid, preview visibility and hidden files for new tabs. Existing tabs keep their own view. Saved bookmarks restore their own hidden-file setting.
-- Turn off **Record recent files** to stop adding new entries. Use **Clear** in Recent files to remove existing history.
+- Turn off **Record recents and file history** to stop recording recent files and local operations. Use **Clear** in Recent files to remove existing history.
 
 Preferences live in `FilePika/settings.json` under the user configuration directory. FilePika imports the previous theme when no settings file exists. **Reset to defaults** restores the original preferences, including recording recent files, and preserves favorites, bookmarks and history.
 
@@ -287,7 +287,7 @@ The toolbar shows the current item, batch count and **Cancel** button. Copies al
 
 Both panes share up to 50 undo batches for the current session. Undo removes a newly created folder only while it is empty. Undoing a copy checks its contents against a SHA-256 fingerprint before sending it to system Trash. Redo requires the original source with matching contents. If a name is taken, resolve the conflict and retry the remaining items.
 
-**Direct Trash actions** clear FilePika history after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
+**Direct Trash actions** clear the undo and redo stacks after the first successful removal. Use the operating system's Trash or Recycle Bin to restore those items.
 
 **Try it across panes.** Select a file, press Ctrl+C, switch panes with Tab, navigate to a different folder and press Ctrl+V. Both panes share the same clipboard.
 
@@ -322,9 +322,24 @@ The orange line marks the active pane. Sidebar actions and keyboard shortcuts ap
 
 Open two separate local folders in dual pane and press <kbd>F7</kbd> or click **Compare**. FilePika compares relative paths and file contents in the background. The scan covers both folder trees, including hidden items, regardless of search filters. A folder missing from one side appears as a single row for its entire tree.
 
-Choose **Left → Right** or **Right → Left** to copy all missing items in that direction. Existing files stay in place. Different contents or a file and folder sharing a path appear as conflicts for manual review. Run Compare again to check the result or copy missing items in the opposite direction.
+Choose **Left → Right** or **Right → Left** to copy missing items in one direction. **Sync both** fills gaps on both sides in one undoable batch. Existing files stay in place. Different contents or a file and folder sharing a path appear as conflicts for manual review. Run Compare again to check the result. Sync never propagates deletions or overwrites existing items.
 
 **Rescan** refreshes the preview. **Esc** cancels a scan or transfer. If a source changes after preview, the copy stops and completed copies remain undoable as one batch. Scans read file contents and can take time on large folders. Nested roots, archives, links and special files are unsupported.
+
+### File History
+
+Open **File History** from the sidebar or command palette. Type a path, operation or date to filter the last 200 completed local steps. Each entry shows the local time and the affected paths. Sync, automation, undo and redo have separate labels. Skipped or failed steps, remote transfers, archive jobs, external changes and terminal commands are excluded.
+
+**Clear history** erases the log and leaves files and undo available. Turn off **Settings → Browsing → Record recents and file history** to stop adding entries. This log stores paths and actions, not file versions.
+
+### Automation Rules
+
+1. Press **F6** and open two local folders. Select the source pane, then open **Automation Rules** in the sidebar or command palette. Verify the direction or click **Swap**.
+2. Enter extensions such as `pdf, docx`, choose **Copy** or **Move** and click **Preview**. Rules check regular files directly inside the source. Hidden files, links, subfolders and occupied destination names are skipped. Use Copy across drives.
+3. **Save rule** stores the definition without enabling it. **Copy now** or **Move now** applies the preview to all matches. The list shows the first 100 names.
+4. **Watch new files** saves the rule and starts monitoring for this window session. Existing files stay in place. FilePika checks every four seconds and waits for a new file to have the same identity, size and modification time across two scans. A writer can still resume later, so use a completed-downloads folder.
+
+Use **Pause** to stop a watch or **Remove** to forget the rule. Undo pauses all watches to avoid moving restored files again. Saved rules start paused after restart. Preview a saved rule to run it or enable watching again. A destination cannot be the source of another active rule. Rules use the regular local transfer engine, with progress, cancellation and undo.
 
 ## Tabs
 

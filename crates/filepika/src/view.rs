@@ -538,6 +538,18 @@ impl Browser {
             .child(self.saved_section(Section::Bookmarks, t, cx))
             .child(self.saved_section(Section::Recent, t, cx))
             .child(
+                control(t, "file-history")
+                    .child(icon(CLOCK, t.blue))
+                    .child("File History")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::FileHistory))),
+            )
+            .child(
+                control(t, "automation")
+                    .child(icon("M13 2L4 14H11L10 22L20 9H13Z", t.mint))
+                    .child("Automation Rules")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Automation))),
+            )
+            .child(
                 div()
                     .mt_3()
                     .text_xs()

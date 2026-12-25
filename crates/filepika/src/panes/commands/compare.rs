@@ -56,23 +56,25 @@ impl Workspace {
         .detach();
     }
 
-    fn sync_missing(&mut self, right: bool, cx: &mut Context<Self>) {
+    fn sync_missing(&mut self, right: Option<bool>, cx: &mut Context<Self>) {
         if self.ops.running.is_some() {
             return;
         }
         let Some(Ok(diff)) = self.ops.comparison.as_mut().and_then(|d| d.result.as_mut()) else {
             return;
         };
-        let jobs = std::mem::take(if right {
-            &mut diff.to_right
-        } else {
-            &mut diff.to_left
-        });
+        let mut jobs = Vec::new();
+        if right != Some(false) {
+            jobs.append(&mut diff.to_right);
+        }
+        if right != Some(true) {
+            jobs.append(&mut diff.to_left);
+        }
         if jobs.is_empty() {
             return;
         }
         self.close_comparison(cx);
-        self.run(jobs, false, Direction::Forward, cx);
+        self.run(jobs, false, Direction::Forward, "Sync · ", cx);
     }
 
     pub(super) fn comparison_card(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
@@ -106,18 +108,24 @@ impl Workspace {
                             .child(format!("{side}   {}", p.display()))
                     }),
             );
-        let mut actions = div().flex().gap_1().justify_end().child(
-            button(
-                "close-compare",
-                if d.result.is_some() {
-                    "Close"
-                } else {
-                    "Cancel"
-                },
-                t,
-            )
-            .on_click(cx.listener(|s, _, _, cx| s.close_comparison(cx))),
-        );
+        let mut actions = div()
+            .flex()
+            .text_sm()
+            .flex_wrap()
+            .gap_1()
+            .justify_end()
+            .child(
+                button(
+                    "close-compare",
+                    if d.result.is_some() {
+                        "Close"
+                    } else {
+                        "Cancel"
+                    },
+                    t,
+                )
+                .on_click(cx.listener(|s, _, _, cx| s.close_comparison(cx))),
+            );
         if d.result.is_some() {
             actions = actions.child(
                 button("rescan", "Rescan", t)
@@ -183,8 +191,9 @@ impl Workspace {
                         )
                         .child(div().text_xs().text_color(rgb(t.muted)).child(hint));
                     for (id, label, enabled, rightward) in [
-                        ("sync-right", "Left → Right", left > 0, true),
-                        ("sync-left", "Right → Left", right > 0, false),
+                        ("sync-right", "Left → Right", left > 0, Some(true)),
+                        ("sync-left", "Right → Left", right > 0, Some(false)),
+                        ("sync-both", "Sync both", left > 0 || right > 0, None),
                     ] {
                         actions =
                             actions.child(
@@ -246,5 +255,24 @@ mod tests {
         assert_eq!(fs::read_to_string(r.path().join("a")).unwrap(), "left");
         assert!(!l.path().join("b").exists());
         ws.read_with(cx, |s, _| assert_eq!(s.ops.undo.len(), 1));
+        fs::write(l.path().join("c"), "third").unwrap();
+        fs::write(l.path().join("conflict"), "one").unwrap();
+        fs::write(r.path().join("conflict"), "two").unwrap();
+        cx.simulate_keystrokes("f7");
+        cx.run_until_parked();
+        let both = cx.debug_bounds("sync-both").unwrap().center();
+        cx.simulate_click(both, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(fs::read_to_string(l.path().join("b")).unwrap(), "right");
+        assert_eq!(fs::read_to_string(r.path().join("c")).unwrap(), "third");
+        assert_eq!(
+            fs::read_to_string(r.path().join("conflict")).unwrap(),
+            "two"
+        );
+        assert_eq!(
+            fs::read_to_string(l.path().join("conflict")).unwrap(),
+            "one"
+        );
+        ws.read_with(cx, |s, _| assert_eq!(s.ops.undo.len(), 2));
     }
 }

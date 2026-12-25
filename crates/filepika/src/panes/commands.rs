@@ -1,5 +1,7 @@
 use super::*;
+mod activity;
 mod analysis;
+mod rules;
 use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
@@ -32,6 +34,9 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
+    activity: Option<Prompt>,
+    rules: Option<rules::Panel>,
+    watches: Vec<rules::ActiveRule>,
     instant: instant::Search,
     organize: Option<organize::Dialog>,
     clipboard: Option<native::Files>,
@@ -208,6 +213,20 @@ impl Workspace {
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
+            return;
+        }
+        if self.ops.activity.is_some() || self.ops.rules.is_some() {
+            cx.stop_propagation();
+            if let Some(filter) = &mut self.ops.activity {
+                if k.key == "escape" {
+                    self.ops.activity = None;
+                } else {
+                    filter.edit(k, cx);
+                }
+            } else {
+                self.rule_key(k, cx);
+            }
+            cx.notify();
             return;
         }
         if self.ops.organize.is_some() {
@@ -618,6 +637,8 @@ impl Workspace {
     ) {
         if (self.ops.running.is_some() && !self.ops.queue.active())
             || self.ops.prompt.is_some()
+            || self.ops.activity.is_some()
+            || self.ops.rules.is_some()
             || self.ops.organize.is_some()
             || self.ops.bulk.is_some()
             || self.ops.comparison.is_some()
@@ -671,7 +692,17 @@ impl Workspace {
             (&mut self.ops.undo, Direction::Undo)
         };
         if let Some(batch) = stack.pop() {
-            self.run(batch, false, direction, cx)
+            // Do not let a rule immediately move an item restored by Undo.
+            if !redo {
+                self.ops.watches.clear();
+            }
+            self.run(
+                batch,
+                false,
+                direction,
+                if redo { "Redo · " } else { "Undo · " },
+                cx,
+            )
         }
     }
 
@@ -683,6 +714,7 @@ impl Workspace {
             jobs.into_iter().map(Step::from).collect(),
             consume_cut,
             Direction::Forward,
+            "",
             cx,
         )
     }
@@ -706,6 +738,7 @@ impl Workspace {
         jobs: Batch,
         consume_cut: bool,
         direction: Direction,
+        history_prefix: &'static str,
         cx: &mut Context<Self>,
     ) {
         self.ops.failed = false;
@@ -798,6 +831,7 @@ impl Workspace {
                             s.ops.undo.clear();
                         }
                     }
+                    s.record_activity(&jobs, &done, history_prefix, cx);
                     s.finished(done.iter().map(|&i| jobs[i].committed_operation()), cx);
                     if direction == Direction::Redo {
                         for output in &inverse {
@@ -1349,6 +1383,12 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(filter) = &self.ops.activity {
+            return Some(self.activity_card(filter, t, cx));
+        }
+        if let Some(panel) = &self.ops.rules {
+            return Some(self.rules_card(panel, t, cx));
         }
         if let Some(dialog) = &self.ops.organize {
             return Some(dialog.card(t, cx));

@@ -87,6 +87,8 @@ impl Saved {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Library {
+    pub rules: Vec<filepika_core::operations::automation::Rule>,
+    pub activity: Vec<Activity>,
     pub tags: Vec<Tag>,
     pub smart: Vec<(String, String)>,
     favorites: Vec<Saved>,
@@ -102,6 +104,13 @@ pub(super) struct Library {
     pub show_all_recent: bool,
 }
 impl Global for Library {}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Activity {
+    pub time: String,
+    pub action: String,
+    pub detail: String,
+}
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Tag {
@@ -359,6 +368,30 @@ mod tests {
         collections::{HashMap, HashSet},
         fs,
     };
+
+    #[test]
+    fn rules_and_activity_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("library.json");
+        let mut lib = Library::read(file.clone());
+        let rule = filepika_core::operations::automation::Rule::new(
+            tmp.path().into(),
+            tmp.path().join("docs"),
+            "pdf,txt",
+            true,
+        )
+        .unwrap();
+        lib.rules.push(rule.clone());
+        lib.activity.push(super::Activity {
+            time: "2026-01-01 12:00:00".into(),
+            action: "Copy".into(),
+            detail: "example".into(),
+        });
+        lib.save();
+        let restored = Library::read(file);
+        assert_eq!(restored.rules, vec![rule]);
+        assert_eq!(restored.activity[0].detail, "example");
+    }
 
     #[test]
     fn persistence_tracks_moved_folders_and_removed_items() {

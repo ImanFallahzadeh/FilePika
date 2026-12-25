@@ -1628,6 +1628,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "jiff 0.2.46",
  "open",
  "portable-pty",
  "regex",

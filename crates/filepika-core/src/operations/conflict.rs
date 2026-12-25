@@ -160,6 +160,29 @@ impl Step {
         Ok(true)
     }
 
+    pub fn destination(&self) -> Option<PathBuf> {
+        match &self.op {
+            Operation::Paste {
+                source,
+                parent,
+                mode,
+            } => self.alternate.clone().or_else(|| {
+                let name = source.file_name()?;
+                if *mode == Transfer::Copy && source.parent() == Some(parent.as_path()) {
+                    let mut copy = std::ffi::OsString::from("Copy of ");
+                    copy.push(name);
+                    Some(parent.join(copy))
+                } else {
+                    Some(parent.join(name))
+                }
+            }),
+            Operation::Create { parent, name } => Some(parent.join(name)),
+            Operation::Rename { source, name } => Some(source.with_file_name(name)),
+            Operation::Relocate { target, .. } => Some(target.clone()),
+            _ => None,
+        }
+    }
+
     pub fn committed_operation(&self) -> Operation {
         if let Operation::Paste {
             source,
