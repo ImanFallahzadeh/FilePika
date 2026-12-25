@@ -69,15 +69,43 @@ const PLACE_ICONS: [&str; 8] = [
     "M2 14L5 4H19L22 14V20H2ZM2 14H22M6 17H7",
 ];
 
+const ICON_SCALES: [f32; 7] = [0.65, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0];
+
 impl Browser {
+    fn icon_scale(&self) -> f32 {
+        ICON_SCALES[self.current().icon_zoom]
+    }
+
+    fn zoom_file_icons(&mut self, direction: isize, cx: &mut Context<Self>) {
+        let tab = self.current_mut();
+        let next = tab
+            .icon_zoom
+            .saturating_add_signed(direction)
+            .min(ICON_SCALES.len() - 1);
+        if next != tab.icon_zoom {
+            // Keep the first visible item in view when the grid reflows.
+            let scroll = tab.scroll.0.borrow();
+            if let Some(size) = scroll
+                .last_item_size
+                .filter(|size| size.item.height > px(0.))
+            {
+                let top_row = (-scroll.base_handle.offset().y / size.item.height) as usize;
+                tab.zoom_anchor = Some(top_row * tab.columns.max(1));
+            }
+            tab.icon_zoom = next;
+            cx.notify();
+        }
+    }
+
     fn row_height(&self, cx: &App) -> f32 {
-        if self.current().recursive {
+        let base: f32 = if self.current().recursive {
             46.
         } else if cx.global::<Settings>().compact {
             34.
         } else {
             42.
-        }
+        };
+        base.max(30. * self.icon_scale() + 4.)
     }
     fn tab_bar(&self, t: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
         let n = self.tabs.len();
@@ -335,6 +363,76 @@ impl Browser {
         group
     }
 
+    #[cfg(windows)]
+    fn drive_section(&self, t: Palette, cx: &mut Context<Self>) -> Div {
+        let current = self.current().history.current();
+        div()
+            .when(!self.drives.is_empty(), |el| {
+                el.child(
+                    div()
+                        .px_3()
+                        .mt_2()
+                        .mb_2()
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .child("DRIVES"),
+                )
+            })
+            .children(self.drives.iter().enumerate().map(|(i, drive)| {
+                let root = drive.root.clone();
+                let active = current.starts_with(&root);
+                row()
+                    .id(("drive", i))
+                    .debug_selector(move || format!("drive-{i}"))
+                    .px_2()
+                    .py_2()
+                    .gap_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(move |el| el.bg(rgb(t.hover)))
+                    .when(active, |el| el.bg(rgb(t.active)))
+                    .child(
+                        icon("M3 12L6 5H18L21 12V19H3ZM3 12H21M6 16H8", t.accent)
+                            .size(px(17.))
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_xs()
+                            .child(div().truncate().child(drive.label.clone()))
+                            .when_some(drive.space, |el, (free, total)| {
+                                let used = 1.0 - free as f32 / total as f32;
+                                el.child(
+                                    div().mt_1().h(px(3.)).rounded_full().bg(rgb(t.line)).child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(used))
+                                            .rounded_full()
+                                            .bg(rgb(if used >= 0.9 { t.error } else { t.accent })),
+                                    ),
+                                )
+                                .child(
+                                    div().mt_1().text_color(rgb(t.muted)).child(format!(
+                                        "{} free of {}",
+                                        bytes(free),
+                                        bytes(total)
+                                    )),
+                                )
+                            }),
+                    )
+                    .on_click(cx.listener(move |s, event: &ClickEvent, window, cx| {
+                        window.focus(&s.focus, cx);
+                        if event.modifiers().control || event.modifiers().platform {
+                            s.new_tab(root.clone(), cx)
+                        } else {
+                            s.visit(root.clone(), cx)
+                        }
+                    }))
+            }))
+    }
+
     pub(super) fn sidebar(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let dark = self.theme == Theme::Dark;
         let root = self.current().history.current().ancestors().last().unwrap();
@@ -350,7 +448,10 @@ impl Browser {
             .overflow_y_scroll()
             .when_some(cx.global::<Library>().warning.clone(), |el, message| {
                 el.child(div().text_color(rgb(t.error)).text_xs().child(message))
-            })
+            });
+        #[cfg(windows)]
+        let places = places.child(self.drive_section(t, cx));
+        let places = places
             .child(self.saved_section(Section::Favorites, t, cx))
             .child(self.saved_section(Section::Bookmarks, t, cx))
             .child(self.saved_section(Section::Recent, t, cx))
@@ -551,7 +652,7 @@ impl Browser {
             control(t, "refresh")
                 .px_2()
                 .child(icon("M20 10A8 8 0 1 0 19 16M20 4V10H14", t.muted))
-                .on_click(cx.listener(|s, _, _, cx| s.load(cx))),
+                .on_click(cx.listener(|s, _, _, cx| s.refresh(cx))),
         )
     }
 
@@ -672,6 +773,7 @@ impl Browser {
     fn item(&mut self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let thumbnail = self.content(i, false, cx);
         let grid = self.current().grid;
+        let scale = self.icon_scale();
         let t = cx.global::<Settings>().palette();
         let item = &self.current().listing.entries[self.current().visible[i]];
         let kind = if item.folder {
@@ -698,14 +800,14 @@ impl Browser {
         let external_destination = destination.clone();
         let visual = match thumbnail {
             Some(preview::Content::Picture(image, ..)) => img(image)
-                .w(px(if grid { 106. } else { 30. }))
-                .h(px(if grid { 78. } else { 30. }))
+                .w(px(if grid { 106. } else { 30. } * scale))
+                .h(px(if grid { 78. } else { 30. } * scale))
                 .object_fit(ObjectFit::Contain)
                 .rounded_md()
                 .flex_shrink_0()
                 .into_any_element(),
             _ => icon(shape, color)
-                .size(px(if grid { 46. } else { 20. }))
+                .size(px(if grid { 46. } else { 20. } * scale))
                 .into_any_element(),
         };
         let mut name = div()
@@ -734,7 +836,7 @@ impl Browser {
                     .justify_center()
                     .gap_1()
                     .px_2()
-                    .h(px(128.))
+                    .h(px(48. + 80. * scale))
                     .w(relative(1. / self.current().columns as f32))
                     .border_1()
                     .border_color(rgb(if selected { t.accent } else { t.canvas }))
@@ -748,8 +850,8 @@ impl Browser {
                     .items_center()
                     .justify_center()
                     .flex_shrink_0()
-                    .when(grid, |el| el.h(px(80.)).w_full().overflow_hidden())
-                    .when(!grid, |el| el.w(px(30.)))
+                    .when(grid, |el| el.h(px(80. * scale)).w_full().overflow_hidden())
+                    .when(!grid, |el| el.w(px(30. * scale)))
                     .child(visual),
             )
             .child(
@@ -918,6 +1020,8 @@ impl Render for Browser {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.global::<Settings>().palette();
         let grid = self.current().grid;
+        let scale = self.icon_scale();
+        let grid_row_height = 52. + 80. * scale;
         let preview = self.current().preview;
         let pane_width = if self.split {
             window.viewport_size().width / 2.
@@ -927,7 +1031,7 @@ impl Render for Browser {
         let side = pane_width >= px(680.);
         let available = pane_width - px(if preview && side { 344. } else { 32. });
         let columns = if grid {
-            ((available / px(134.)) as usize).max(1)
+            ((available / px(28. + 106. * scale)) as usize).max(1)
         } else {
             1
         };
@@ -940,10 +1044,21 @@ impl Render for Browser {
                     .scroll_to_item(i / columns, ScrollStrategy::Nearest);
             }
         }
+        let tab = self.current_mut();
+        if let Some(anchor) = tab.zoom_anchor.take()
+            && !tab.visible.is_empty()
+        {
+            let row = anchor.min(tab.visible.len() - 1) / columns;
+            tab.scroll.scroll_to_item_strict(row, ScrollStrategy::Top);
+        }
         // Keep at least one viewport cached, even on a large display.
         self.media.thumb_limit = columns
-            * ((window.viewport_size().height / px(if grid { 132. } else { self.row_height(cx) }))
-                as usize
+            * ((window.viewport_size().height
+                / px(if grid {
+                    grid_row_height
+                } else {
+                    self.row_height(cx)
+                })) as usize
                 + 6);
         let panel = preview.then(|| self.preview_panel(side, cx));
         let path = self.current().history.current();
@@ -1247,33 +1362,70 @@ impl Render for Browser {
             })
             .when(total > 0, |el| {
                 el.child(
-                    uniform_list(
-                        ("files", self.current().id),
-                        total.div_ceil(columns),
-                        cx.processor(move |s, range: Range<usize>, _, cx| {
-                            range
-                                .map(|r| {
-                                    if grid {
-                                        let first = r * columns;
-                                        div()
-                                            .flex()
-                                            .w_full()
-                                            .h(px(132.))
-                                            .children(
-                                                (first..(first + columns).min(total))
-                                                    .map(|i| s.item(i, cx)),
-                                            )
-                                            .into_any_element()
-                                    } else {
-                                        s.item(r, cx).into_any_element()
-                                    }
-                                })
-                                .collect()
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(
+                            uniform_list(
+                                ("files", self.current().id),
+                                total.div_ceil(columns),
+                                cx.processor(move |s, range: Range<usize>, _, cx| {
+                                    range
+                                        .map(|r| {
+                                            if grid {
+                                                let first = r * columns;
+                                                div()
+                                                    .flex()
+                                                    .w_full()
+                                                    .h(px(grid_row_height))
+                                                    .children(
+                                                        (first..(first + columns).min(total))
+                                                            .map(|i| s.item(i, cx)),
+                                                    )
+                                                    .into_any_element()
+                                            } else {
+                                                s.item(r, cx).into_any_element()
+                                            }
+                                        })
+                                        .collect()
+                                }),
+                            )
+                            .track_scroll(&self.current().scroll)
+                            .flex_1()
+                            .w_full(),
+                        )
+                        .child({
+                            let zoom = cx.listener(|s, event: &ScrollEvent, _, cx| {
+                                let delta = event.delta.pixel_delta(px(1.)).y;
+                                s.zoom_file_icons(if delta > px(0.) { 1 } else { -1 }, cx);
+                                cx.stop_propagation();
+                            });
+                            // Capture Ctrl+wheel before the list's normal scroll handler runs.
+                            canvas(
+                                |bounds, window, _| {
+                                    window.insert_hitbox(bounds, HitboxBehavior::Normal)
+                                },
+                                move |_, hitbox, window, _| {
+                                    window.on_mouse_event(
+                                        move |event: &ScrollEvent, phase, window, cx| {
+                                            if phase == DispatchPhase::Capture
+                                                && event.control
+                                                && event.source == ScrollSource::Pointer
+                                                && event.delta.pixel_delta(px(1.)).y != px(0.)
+                                                && hitbox.should_handle_scroll(window)
+                                            {
+                                                zoom(event, window, cx);
+                                            }
+                                        },
+                                    );
+                                },
+                            )
+                            .absolute()
+                            .inset_0()
                         }),
-                    )
-                    .track_scroll(&self.current().scroll)
-                    .flex_1()
-                    .w_full(),
                 )
             });
         let footer = row()
@@ -1367,7 +1519,64 @@ mod tests {
 #[cfg(test)]
 mod input_tests {
     use super::Browser;
-    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
+    use gpui::{
+        Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ScrollDelta, ScrollEvent,
+        TestAppContext, TouchPhase, point, px,
+    };
+
+    #[gpui::test]
+    fn ctrl_wheel_resizes_file_items_without_scrolling(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        for i in 0..100 {
+            std::fs::create_dir(tmp.path().join(format!("folder-{i:03}"))).unwrap();
+        }
+        let (app, cx) = cx.add_window_view(|w, cx| Browser::new(tmp.path().to_owned(), w, cx));
+        cx.run_until_parked();
+
+        for mode in [false, true] {
+            assert_eq!(app.read_with(cx, |s, _| s.current().grid), mode);
+            let before = cx.debug_bounds("row-0").unwrap();
+            let wheel = |cx: &mut gpui::VisualTestContext, control, delta| {
+                cx.simulate_event(ScrollEvent {
+                    position: before.center(),
+                    delta: ScrollDelta::Lines(point(0., delta)),
+                    modifiers: Modifiers {
+                        control,
+                        ..Modifiers::none()
+                    },
+                    touch_phase: TouchPhase::Moved,
+                    ..Default::default()
+                });
+                cx.run_until_parked();
+            };
+            let original_zoom = app.read_with(cx, |s, _| s.current().icon_zoom);
+            wheel(cx, true, 1.);
+            assert_eq!(
+                app.read_with(cx, |s, _| s.current().icon_zoom),
+                original_zoom + 1
+            );
+            wheel(cx, true, -1.);
+            assert_eq!(
+                app.read_with(cx, |s, _| s.current().icon_zoom),
+                original_zoom
+            );
+            let offset =
+                |s: &Browser, _: &gpui::App| s.current().scroll.0.borrow().base_handle.offset().y;
+            assert_eq!(app.read_with(cx, offset), px(0.));
+            wheel(cx, false, -1.);
+            assert!(app.read_with(cx, offset) < px(0.));
+            assert_eq!(
+                app.read_with(cx, |s, _| s.current().icon_zoom),
+                original_zoom
+            );
+
+            if !mode {
+                let toggle = cx.debug_bounds("grid-toggle").unwrap().center();
+                cx.simulate_click(toggle, Modifiers::none());
+                cx.run_until_parked();
+            }
+        }
+    }
 
     #[gpui::test]
     fn mouse_navigation(cx: &mut TestAppContext) {

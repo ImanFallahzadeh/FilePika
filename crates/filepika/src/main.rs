@@ -6,6 +6,8 @@ use filepika_core::{
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
+#[cfg(windows)]
+mod drives;
 mod library;
 mod updater;
 use filepika_core::operations::archive;
@@ -50,6 +52,10 @@ struct Browser {
     focus: FocusHandle,
     theme: theme::Theme,
     places: Vec<(&'static str, PathBuf)>,
+    #[cfg(windows)]
+    drives: Vec<drives::Drive>,
+    #[cfg(windows)]
+    drive_scan: Option<Task<()>>,
     tabs: Vec<Tab>,
     active: usize,
     next_id: usize,
@@ -90,13 +96,31 @@ impl Browser {
             focus,
             theme: cx.global::<Settings>().theme,
             places,
+            #[cfg(windows)]
+            drives: Vec::new(),
+            #[cfg(windows)]
+            drive_scan: None,
             tabs: vec![Tab::new(0, path, cx)],
             active: 0,
             next_id: 1,
             closed: vec![],
         };
-        app.load(cx);
+        app.refresh(cx);
         app
+    }
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.load(cx);
+        #[cfg(windows)]
+        if !self.split {
+            let scan = cx.background_spawn(async { drives::list() });
+            self.drive_scan = Some(cx.spawn(async move |this, cx| {
+                let drives = scan.await;
+                let _ = this.update(cx, |browser, cx| {
+                    browser.drives = drives;
+                    cx.notify();
+                });
+            }));
+        }
     }
     fn visit(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.current_mut().history.visit(path);
@@ -389,7 +413,7 @@ impl Browser {
         match k.key.as_str() {
             "f6" => cx.emit(PaneEvent::Toggle),
             "tab" if self.split => cx.emit(PaneEvent::Switch),
-            "f5" => self.load(cx),
+            "f5" => self.refresh(cx),
             "enter" => {
                 if let Some(i) = self
                     .current()
@@ -454,10 +478,13 @@ fn app_icon() -> image::RgbaImage {
 
 fn main() {
     #[cfg(windows)]
-    windows_shell::installer_action();
+    let start_at_sign_in = windows_shell::installer_action();
+    #[cfg(not(windows))]
+    let start_at_sign_in = false;
     let prefs = Settings::load();
-    let path = std::env::args_os()
-        .nth(1)
+    let path = (!start_at_sign_in)
+        .then(|| std::env::args_os().nth(1))
+        .flatten()
         .map(PathBuf::from)
         .or_else(|| prefs.start_path())
         .or_else(dirs::home_dir)

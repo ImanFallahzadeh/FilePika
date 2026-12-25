@@ -129,7 +129,7 @@ impl Workspace {
                         let hint = if active.is_none() {
                             "Folders and drives have different settings. Select a mode to apply it to both."
                         } else {
-                            "Default includes the menu. System folders stay with Explorer."
+                            "Default adds the menu and opens FilePika at Windows sign-in. System folders stay with Explorer."
                         };
                         body = body.child(div().text_sm().child(hint));
                         match windows_shell::shortcut::enabled() {

@@ -32,24 +32,7 @@ fn executable() -> io::Result<PathBuf> {
 
 #[cfg(windows)]
 fn drives() -> Vec<PathBuf> {
-    use windows::{
-        Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives},
-        core::PCWSTR,
-    };
-    let mut paths = vec![];
-    // GetLogicalDrives returns one bit per drive from A through Z.
-    let mask = unsafe { GetLogicalDrives() };
-    for i in 0..26 {
-        if mask & (1 << i) != 0 {
-            let root = format!("{}:\\", (b'A' + i) as char);
-            let wide: Vec<_> = root.encode_utf16().chain([0]).collect();
-            // DRIVE_REMOTE. The buffer stays valid during this synchronous call.
-            if unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) } == 4 {
-                paths.push(root.into())
-            }
-        }
-    }
-    paths
+    crate::drives::mapped_drives()
 }
 #[cfg(target_os = "linux")]
 fn drives() -> Vec<PathBuf> {
