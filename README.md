@@ -173,7 +173,9 @@ These lists are saved locally in plain text in `FilePika/library.json` under the
 
 Open **Instant Search** in the sidebar or press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS). Choose **Index this folder** for the active folder and its descendants, or **Index local drives** for a wider search. On Windows, the latter covers fixed drives. Each completed scan replaces the previous scope. Hidden entries and symbolic links are skipped.
 
-You can close the panel during indexing. The last complete index stays searchable until the new one is ready. Press **F5** in the panel to refresh the indexed locations after files change, or use **Clear index** to remove cached entries.
+You can close the panel during indexing. The last complete index stays searchable until the new one is ready. On the first search after restarting FilePika, a background scan reconciles changes made while the app was closed.
+
+After indexing, FilePika watches the selected locations while the app runs. Windows combines directory notifications with the NTFS USN journal where available. macOS uses FSEvents and Linux uses inotify. The panel shows the active backend. If monitoring pauses or a watcher is unavailable, press **F5** to rescan and reconnect. **Clear index** stops monitoring and removes cached entries.
 
 Try `invoice path:work ext:pdf size:>1mb after:2026-01-01`. Name fragments and paths are case-insensitive. Results show up to 200 matches. Use the arrow keys or mouse wheel to select, **Enter** to open, **Ctrl+Enter** to open the containing folder, and **Esc** to close.
 

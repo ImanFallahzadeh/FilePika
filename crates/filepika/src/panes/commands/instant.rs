@@ -1,5 +1,8 @@
 use super::*;
-use filepika_core::search::instant::{self, Results};
+use filepika_core::search::instant::{
+    self, Results,
+    live::{Live, Monitor},
+};
 #[cfg(not(test))]
 use std::time::Duration;
 
@@ -11,6 +14,9 @@ pub(super) struct Search {
     selected: usize,
     query: Option<Arc<Control>>,
     indexing: Option<Arc<Control>>,
+    live: Option<(Live, Task<()>)>,
+    resumed: bool,
+    dirty: bool,
     roots: Vec<PathBuf>,
     clearing: bool,
     status: String,
@@ -74,13 +80,18 @@ impl Workspace {
     }
 
     fn run_instant(&mut self, cx: &mut Context<Self>) {
+        self.ops.instant.results = None;
+        self.ops.instant.selected = 0;
+        self.query_index(cx);
+    }
+
+    fn query_index(&mut self, cx: &mut Context<Self>) {
         let search = &mut self.ops.instant;
+        search.dirty = false;
         if let Some(old) = search.query.take() {
             old.cancel();
         }
-        search.selected = 0;
         search.error = None;
-        search.results = None;
         let Some(input) = &search.input else { return };
         let text = input.text.clone();
         let file = search.file();
@@ -110,8 +121,26 @@ impl Workspace {
                 state.query = None;
                 match found {
                     Ok(results) => {
+                        if let Some(old) = state
+                            .results
+                            .as_ref()
+                            .and_then(|r| r.hits.get(state.selected))
+                        {
+                            state.selected = results
+                                .hits
+                                .iter()
+                                .position(|h| h.path == old.path)
+                                .unwrap_or_default();
+                        }
                         state.roots.clone_from(&results.roots);
                         state.results = Some(results);
+                        if !state.resumed && state.indexing.is_none() && !state.roots.is_empty() {
+                            // Reconcile changes made while FilePika was closed.
+                            let roots = state.roots.clone();
+                            s.build_instant(Scope::Refresh(roots), cx);
+                        } else if state.dirty {
+                            s.query_index(cx);
+                        }
                     }
                     Err(e) => state.error = Some(e),
                 }
@@ -121,11 +150,60 @@ impl Workspace {
         .detach();
     }
 
+    fn watch_index(&mut self, monitor: Result<Monitor, String>, cx: &mut Context<Self>) {
+        let (sender, receiver) = async_channel::unbounded();
+        let live = monitor.and_then(|m| {
+            m.start(move |message| {
+                let _ = sender.try_send(message);
+            })
+        });
+        let live = match live {
+            Ok(live) => live,
+            Err(error) => {
+                self.ops.instant.status = format!("Manual refresh · {error}");
+                return;
+            }
+        };
+        let task = cx.spawn(async move |this, cx| {
+            while let Ok(message) = receiver.recv().await {
+                if this
+                    .update(cx, |s, cx| s.index_changed(message, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        self.ops.instant.live = Some((live, task));
+    }
+
+    fn index_changed(&mut self, message: Result<&str, String>, cx: &mut Context<Self>) {
+        let state = &mut self.ops.instant;
+        if state.indexing.is_some() {
+            return;
+        }
+        match message {
+            Ok(backend) => {
+                state.status = format!("Live · {backend}");
+                if state.visible {
+                    if state.query.is_some() {
+                        state.dirty = true;
+                    } else {
+                        self.query_index(cx);
+                    }
+                }
+            }
+            Err(error) => state.status = format!("Paused · {error}"),
+        }
+        cx.notify();
+    }
+
     fn build_instant(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let state = &mut self.ops.instant;
         if state.indexing.is_some() {
             return;
         }
+        state.resumed = true;
         let file = state.file();
         let control = Arc::new(Control::default());
         state.indexing = Some(control.clone());
@@ -145,12 +223,16 @@ impl Workspace {
                 Scope::Local => drives::search_roots(),
                 Scope::Folder(path) => vec![path],
                 Scope::Refresh(roots) => roots,
-                Scope::Clear => return instant::clear(&file).map(|_| "Index cleared".to_owned()),
+                Scope::Clear => return instant::clear(&file).map(|_| None),
             };
+            let monitor = Monitor::subscribe(&file, &roots);
+            if control.cancelled() {
+                return Err("Indexing cancelled".to_string());
+            }
             instant::rebuild(&file, &roots, &control, |count| {
                 let _ = tx.try_send(count);
-            })
-            .map(|n| format!("Indexed {n} items"))
+            })?;
+            Ok(Some((roots, monitor)))
         });
         cx.spawn(async move |this, cx| {
             while let Ok(count) = rx.recv().await {
@@ -171,8 +253,20 @@ impl Workspace {
                 let state = &mut s.ops.instant;
                 state.indexing = None;
                 state.clearing = false;
-                state.status = outcome.unwrap_or_else(|e| e);
-                if state.visible {
+                match outcome {
+                    Ok(Some((roots, monitor))) => {
+                        state.live = None;
+                        state.roots = roots;
+                        s.watch_index(monitor, cx);
+                    }
+                    Ok(None) => {
+                        state.live = None;
+                        state.roots.clear();
+                        state.status = "Index cleared".into();
+                    }
+                    Err(e) => state.status = e,
+                }
+                if s.ops.instant.visible {
                     s.run_instant(cx);
                 }
                 cx.notify();
@@ -366,7 +460,7 @@ impl Workspace {
                     );
             }
         }
-        if s.query.is_some() {
+        if s.query.is_some() && s.results.is_none() {
             caption = "Searching…".into();
         }
         let card = div()

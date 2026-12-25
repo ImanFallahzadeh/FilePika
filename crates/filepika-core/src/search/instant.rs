@@ -1,4 +1,5 @@
 use super::{Query, walk_filtered};
+pub mod live;
 use crate::{Entry, operations::Control};
 use rusqlite::{Connection, OpenFlags, params};
 use std::{
@@ -32,6 +33,7 @@ fn writer(file: &Path) -> Result<Connection, String> {
     db.execute_batch(
         "PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS info(scope TEXT, indexed INTEGER, skipped INTEGER);
+        CREATE TABLE IF NOT EXISTS paths(path TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID;
         CREATE VIRTUAL TABLE IF NOT EXISTS files USING fts5(
           name, path UNINDEXED, folder UNINDEXED, bytes UNINDEXED, modified UNINDEXED,
           tokenize='trigram case_sensitive 1'
@@ -48,6 +50,7 @@ pub fn clear(file: &Path) -> Result<(), String> {
     let db = writer(file)?;
     db.execute_batch(
         "BEGIN IMMEDIATE;
+        DELETE FROM paths;
         DELETE FROM files;
         DELETE FROM info;
         COMMIT;
@@ -55,6 +58,26 @@ pub fn clear(file: &Path) -> Result<(), String> {
         PRAGMA wal_checkpoint(TRUNCATE);",
     )
     .map_err(|e| e.to_string())
+}
+
+fn allowed(path: &Path, file: &Path, roots: &[PathBuf]) -> bool {
+    #[cfg(unix)]
+    if [
+        "/proc",
+        "/dev",
+        "/sys",
+        "/run",
+        "/mnt",
+        "/media",
+        "/Volumes",
+        "/System/Volumes",
+    ]
+    .iter()
+    .any(|p| path == Path::new(p))
+    {
+        return false;
+    }
+    !roots.iter().any(|r| r == path) && Some(path) != file.parent()
 }
 
 // Readers keep the previous complete snapshot until the new scan commits.
@@ -73,6 +96,8 @@ pub fn rebuild(
         .map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM files", [])
         .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM paths", [])
+        .map_err(|e| e.to_string())?;
     let mut indexed = 0;
     let mut skipped = 0;
     let mut failure = None;
@@ -88,25 +113,7 @@ pub fn rebuild(
                 root,
                 false,
                 || control.cancelled(),
-                |path| {
-                    #[cfg(unix)]
-                    if [
-                        "/proc",
-                        "/dev",
-                        "/sys",
-                        "/run",
-                        "/mnt",
-                        "/media",
-                        "/Volumes",
-                        "/System/Volumes",
-                    ]
-                    .iter()
-                    .any(|p| path == Path::new(p))
-                    {
-                        return false;
-                    }
-                    !roots.iter().any(|r| r == path) && Some(path) != file.parent()
-                },
+                |path| allowed(path, file, roots),
                 |entry| {
                     let Some(path) = entry.path.to_str() else {
                         skipped += 1;
@@ -137,6 +144,11 @@ pub fn rebuild(
                 return Err("Indexing cancelled".into());
             }
         }
+    }
+    tx.execute("INSERT INTO paths SELECT path,rowid FROM files", [])
+        .map_err(|e| e.to_string())?;
+    if control.cancelled() {
+        return Err("Indexing cancelled".into());
     }
     let scope = serde_json::to_string(roots).map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM info", [])

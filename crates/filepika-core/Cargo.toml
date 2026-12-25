@@ -21,3 +21,7 @@ rar-reader = "0.1"
 flate2 = "1"
 tar = "0.4"
 rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+notify = "8.2.0"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Ioctl", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security"] }

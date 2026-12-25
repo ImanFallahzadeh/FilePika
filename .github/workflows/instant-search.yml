@@ -1,0 +1,23 @@
+name: Instant Search native events
+on:
+  push:
+    paths:
+      - "crates/filepika-core/src/search/instant.rs"
+      - "crates/filepika-core/src/search/instant/**"
+      - ".github/workflows/instant-search.yml"
+permissions:
+  contents: read
+jobs:
+  watch:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test filesystem events and index updates
+        run: cargo test --locked -p filepika-core search::instant -- --nocapture
