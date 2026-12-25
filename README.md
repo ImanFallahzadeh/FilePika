@@ -169,6 +169,14 @@ Click **×** beside an entry to remove its shortcut. **Clear** removes the recen
 
 These lists are saved locally in plain text in `FilePika/library.json` under the current user's local data directory. This includes file paths and bookmarked search terms.
 
+## Instant Search
+
+Open **Instant Search** in the sidebar or press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS). Choose **Index this folder** for the active folder and its descendants, or **Index local drives** for a wider search. On Windows, the latter covers fixed drives. Each completed scan replaces the previous scope. Hidden entries and symbolic links are skipped.
+
+You can close the panel during indexing. The last complete index stays searchable until the new one is ready. Press **F5** in the panel to refresh the indexed locations after files change, or use **Clear index** to remove cached entries.
+
+Try `invoice path:work ext:pdf size:>1mb after:2026-01-01`. Name fragments and paths are case-insensitive. Results show up to 200 matches. Use the arrow keys or mouse wheel to select, **Enter** to open, **Ctrl+Enter** to open the containing folder, and **Esc** to close.
+
 ## Search, sorting and properties
 
 Type to filter the open folder. For a deeper search, click **Search** or press **Ctrl+F** and type a filename or filters. **Esc** stops the search and returns to the original folder. In search mode Ctrl+V pastes query text. Use the toolbar for file paste.

@@ -6,6 +6,7 @@ mod session;
 
 pub(super) enum PaneEvent {
     ThisPc,
+    InstantSearch,
     Archive(PathBuf),
     Network,
     Settings,
@@ -77,6 +78,7 @@ impl Workspace {
             return;
         };
         match event {
+            PaneEvent::InstantSearch => self.open_instant(cx),
             PaneEvent::ThisPc => {
                 self.dashboard = true;
                 source.update(cx, |b, cx| b.scan_drives(cx));

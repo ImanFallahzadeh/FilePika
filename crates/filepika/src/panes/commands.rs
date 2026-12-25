@@ -6,6 +6,7 @@ mod bulk;
 mod compare;
 mod conflict;
 mod console;
+mod instant;
 mod network;
 mod palette;
 mod properties;
@@ -30,6 +31,7 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
+    instant: instant::Search,
     clipboard: Option<native::Files>,
     system: native::Bridge,
     network: Option<network::Panel>,
@@ -204,6 +206,10 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.ops.instant.visible {
+            self.instant_key(e, cx);
+            return;
+        }
         if self.dashboard {
             cx.stop_propagation();
             match k.key.as_str() {
@@ -296,6 +302,13 @@ impl Workspace {
             return;
         }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.modifiers.shift && k.key == "f" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.open_instant(cx);
+                }
+                return;
+            }
             if k.key == "k" && !k.modifiers.shift {
                 cx.stop_propagation();
                 if !e.is_held {
@@ -1316,6 +1329,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if self.ops.instant.visible {
+            return Some(self.instant_card(t, cx));
         }
         if self.ops.queue.open {
             return Some(self.queue_card(t, cx));

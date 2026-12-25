@@ -460,6 +460,12 @@ impl Browser {
                     .child("This PC")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::ThisPc))),
             )
+            .child(
+                control(t, "instant-search")
+                    .child(icon(SEARCH, t.accent))
+                    .child("Instant Search")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::InstantSearch))),
+            )
             .child(self.drive_section(t, cx));
         let places = places
             .child(self.saved_section(Section::Favorites, t, cx))

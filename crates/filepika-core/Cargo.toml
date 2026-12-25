@@ -20,3 +20,4 @@ sevenz-rust2 = { version = "0.28", features = ["deflate"] }
 rar-reader = "0.1"
 flate2 = "1"
 tar = "0.4"
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }

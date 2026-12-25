@@ -17,6 +17,7 @@ enum PaletteAction {
     Preview,
     Hidden,
     Search,
+    InstantSearch,
     Choose,
     Parent,
     Refresh,
@@ -107,6 +108,11 @@ impl Workspace {
         add("Go to parent folder", "Alt+Up", Parent);
         add("Refresh folder", "F5", Refresh);
         add("Toggle search in subfolders", "Ctrl+F", Search);
+        add(
+            "Instant search across drives",
+            "Ctrl+Shift+F",
+            InstantSearch,
+        );
         add("Toggle grid / list view", "Ctrl+G", Grid);
         add("Toggle preview panel", "Alt+P", Preview);
         add("Toggle hidden files", "Ctrl+H", Hidden);
@@ -154,6 +160,7 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            InstantSearch => self.open_instant(cx),
             Terminal(selected) => self.open_terminal(selected, cx),
             Console => self.show_console(cx),
             Queue => self.open_queue(cx),

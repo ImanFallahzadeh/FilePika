@@ -35,6 +35,19 @@ fn logical_drives() -> impl Iterator<Item = (String, [u16; 4], u32)> {
 }
 
 #[cfg(windows)]
+pub(crate) fn search_roots() -> Vec<PathBuf> {
+    logical_drives()
+        .filter(|(_, _, kind)| *kind == DRIVE_FIXED)
+        .map(|(root, _, _)| PathBuf::from(root))
+        .collect()
+}
+
+#[cfg(unix)]
+pub(crate) fn search_roots() -> Vec<PathBuf> {
+    list().into_iter().map(|drive| drive.root).collect()
+}
+
+#[cfg(windows)]
 pub(crate) fn mapped_drives() -> Vec<PathBuf> {
     logical_drives()
         .filter(|(_, _, kind)| *kind == DRIVE_REMOTE)
