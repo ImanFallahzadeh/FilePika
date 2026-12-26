@@ -27,6 +27,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Preview files** | Press Space for Quick Look, Ctrl+G for Grid or Alt+P for the preview panel. |
 | **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
 | **Folder tree** | Expand a drive or folder with its arrow. Click a folder to open it, or Ctrl-click (Cmd-click on macOS) to open a tab. |
+| **Workspaces and named tab groups** | Open **F12** or **Commands → Workspaces**. Save a layout or add a group of tabs to the current pane. |
 | **Session restore** | Enable **Settings → Browsing → Restore tabs and panes** to reopen folders, display options and the active pane at the next normal launch. Opening a specific path bypasses the saved session. |
 | **Work with archives** | Compress a selection into ZIP or 7z, browse an archive in a tab, or extract it beside the original. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
@@ -323,7 +324,20 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 
 ### Transfer progress and history
 
-**Transfer queue · F10** — While a local copy or move is running, use Ctrl+C or Ctrl+X followed by Ctrl+V, or drag another selection to a folder. Each batch keeps its source paths and destination and starts in submission order. Open **Queue** to remove a waiting batch, clear all waiting transfers, pause after the current batch, or resume. Closing the panel keeps transfers running.
+### Workspaces and named tab groups · F12
+
+- **Workspaces** saves both panes, the split state, active pane and tab, folder paths, sorting, hidden files, grid/list, icon size and preview visibility. **Restore** replaces the current layout. Save it first if you want to switch back.
+- **Named tab groups** saves the active pane’s folder tabs. **Add tabs** appends them to the active pane with their group name. Existing tabs stay open.
+- Type a name and press Enter or click **Save**. Repeat Save to replace an existing name. Click **Delete** twice to remove a saved layout. Missing folders are skipped and archive views are excluded. If no folders are available, the current layout stays open.
+- Named layouts are stored separately from automatic startup session restore.
+
+### Transfer queue · F10
+
+While a local copy or move is running, use Ctrl+C or Ctrl+X followed by Ctrl+V, or drag another selection to a folder. Each batch keeps its source paths and destination and starts in submission order. Open **Queue** to remove a waiting batch, clear all waiting transfers, pause after the current batch, or resume. Closing the panel keeps transfers running.
+
+- **Pause now** stops the current batch at the next checkpoint. **Resume now** continues from that point. **Pause after current** only holds waiting batches. **Run next** moves a waiting batch to the front.
+- **Copy limit** applies to the current and subsequent local copies in this window. Choose 256 KiB/s, 1, 5, 10 or 50 MiB/s, or Unlimited. Same-volume moves are filesystem renames and have no byte stream to throttle.
+- **Background** minimizes FilePika. Closing a window during an active transfer also minimizes it. A paused transfer or conflict needs your attention before closing. Restore the window to respond to prompts. Transfers require the application to stay running and do not resume after process termination or reboot.
 
 An error or cancellation pauses the remaining queue. **Resume** starts the next waiting batch. Retry any unfinished items from the stopped batch separately. Each successful batch has its own undo entry. The queue lives in the current window and excludes network, archive and folder sync jobs.
 

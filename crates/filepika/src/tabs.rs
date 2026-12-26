@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 
 pub(super) struct Tab {
     pub id: usize,
+    pub group: Option<String>,
     pub history: History,
     pub listing: Listing,
     pub visible: Vec<usize>,
@@ -30,6 +31,7 @@ impl Tab {
         let prefs = cx.global::<Settings>();
         Self {
             id,
+            group: None,
             history: History::new(path),
             listing: Listing::default(),
             visible: vec![],

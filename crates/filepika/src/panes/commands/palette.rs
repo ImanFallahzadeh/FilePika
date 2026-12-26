@@ -5,6 +5,7 @@ enum PaletteAction {
     Terminal(bool),
     Console,
     Queue,
+    Layouts,
     Network,
     Settings,
     Updates,
@@ -94,6 +95,11 @@ impl Workspace {
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
         add("File history", "", Activity);
         add("Automation rules", "", Automation);
+        add(
+            "Workspaces · named tab groups · save and restore layouts",
+            "F12",
+            Layouts,
+        );
         add("Transfer queue", "F10", Queue);
         if !crate::updater::packaged() {
             add("Check for updates", "", Updates);
@@ -191,6 +197,7 @@ impl Workspace {
             InstantSearch => self.open_instant(cx),
             Terminal(selected) => self.open_terminal(selected, cx),
             Console => self.show_console(cx),
+            Layouts => self.open_layouts(cx),
             Queue => self.open_queue(cx),
             Network => self.open_network(cx),
             Compare => self.compare_folders(cx),

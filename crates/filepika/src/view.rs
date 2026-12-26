@@ -145,6 +145,10 @@ impl Browser {
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
                 .into_owned();
+            let name = match &tab.group {
+                Some(group) => format!("{} · {name}", group.chars().take(10).collect::<String>()),
+                None => name,
+            };
             let label = row()
                 .id(("tab", tab.id))
                 .debug_selector(|| format!("tab-{i}"))

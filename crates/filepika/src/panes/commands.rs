@@ -90,7 +90,7 @@ impl Command {
     }
 }
 
-fn field(text: String) -> Prompt {
+pub(super) fn field(text: String) -> Prompt {
     Prompt {
         command: Command::New,
         path: PathBuf::new(),
@@ -100,16 +100,16 @@ fn field(text: String) -> Prompt {
     }
 }
 
-struct Prompt {
+pub(super) struct Prompt {
     trash_paths: Vec<PathBuf>,
     command: Command,
     path: PathBuf,
-    text: String,
+    pub(super) text: String,
     // Byte offsets always lie on UTF-8 boundaries.
     selection: std::ops::Range<usize>,
 }
 impl Prompt {
-    fn input(&self, t: Palette) -> Div {
+    pub(super) fn input(&self, t: Palette) -> Div {
         let p = self;
         let range = p.selection.clone();
         div()
@@ -142,7 +142,7 @@ impl Prompt {
         self.text.replace_range(self.selection.clone(), value);
         self.selection = end..end;
     }
-    fn edit(&mut self, k: &Keystroke, cx: &App) {
+    pub(super) fn edit(&mut self, k: &Keystroke, cx: &App) {
         if k.modifiers.control || k.modifiers.platform {
             match k.key.as_str() {
                 "a" => self.selection = 0..self.text.len(),
@@ -219,6 +219,10 @@ impl Workspace {
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
+            return;
+        }
+        if self.layouts.is_some() {
+            self.layout_keys(e, cx);
             return;
         }
         if self.ops.quick.is_some() {
@@ -415,6 +419,13 @@ impl Workspace {
                 }
                 return;
             }
+        }
+        if !primary && k.key == "f12" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_layouts(cx);
+            }
+            return;
         }
         if !primary && k.key == "f10" {
             cx.stop_propagation();
@@ -782,6 +793,9 @@ impl Workspace {
         self.ops.failed = false;
         self.ops.menu = None;
         let control = Arc::new(Control::default());
+        if self.ops.queue.active() {
+            control.set_limit(self.ops.queue.limit);
+        }
         let total = jobs.len();
         self.ops.running = Some(Active {
             control: control.clone(),
@@ -1035,7 +1049,7 @@ impl Workspace {
         }
     }
 }
-fn button(id: &'static str, label: &'static str, t: Palette) -> Stateful<Div> {
+pub(super) fn button(id: &'static str, label: &'static str, t: Palette) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(|| id.into())
@@ -1320,7 +1334,11 @@ impl Workspace {
                                 .text_xs()
                                 .child(format!(
                                     "{}  {}/{}",
-                                    self.ops.queue.label().unwrap_or(&self.ops.status),
+                                    if active.control.paused() {
+                                        "Paused"
+                                    } else {
+                                        self.ops.queue.label().unwrap_or(&self.ops.status)
+                                    },
                                     p.item.max(1),
                                     active.total
                                 ))
@@ -1453,6 +1471,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(manager) = &self.layouts {
+            return Some(self.layout_card(manager, t, cx));
         }
         if let Some(look) = &self.ops.quick {
             return Some(look.card(t, cx));

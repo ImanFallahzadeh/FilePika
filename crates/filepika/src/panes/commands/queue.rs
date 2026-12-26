@@ -46,6 +46,7 @@ pub(super) struct Queue {
     pending: VecDeque<Request>,
     pub(super) open: bool,
     pause: bool,
+    pub(super) limit: u64,
 }
 
 impl Queue {
@@ -71,6 +72,57 @@ impl Queue {
 }
 
 impl Workspace {
+    pub(in crate::panes) fn setup_background(&self, window: &Window, cx: &mut Context<Self>) {
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let Some(ws) = weak.upgrade() else {
+                return true;
+            };
+            let state = ws.read(cx);
+            if !state.ops.queue.active() {
+                return true;
+            }
+            if state.ops.conflict.is_none()
+                && state
+                    .ops
+                    .running
+                    .as_ref()
+                    .is_some_and(|a| !a.control.paused())
+            {
+                window.minimize_window();
+            } else {
+                ws.update(cx, |s, cx| s.open_queue(cx));
+            }
+            false
+        });
+        cx.on_release(|s, _| {
+            if let Some(active) = &s.ops.running {
+                active.control.cancel();
+            }
+        })
+        .detach();
+    }
+
+    fn set_queue_limit(&mut self, limit: u64, cx: &mut Context<Self>) {
+        self.ops.queue.limit = limit;
+        if self.ops.queue.active()
+            && let Some(active) = &self.ops.running
+        {
+            active.control.set_limit(limit);
+        }
+        cx.notify();
+    }
+
+    fn prioritize(&mut self, id: usize, cx: &mut Context<Self>) {
+        let pending = &mut self.ops.queue.pending;
+        if let Some(i) = pending.iter().position(|r| r.id == id)
+            && let Some(request) = pending.remove(i)
+        {
+            pending.push_front(request);
+            cx.notify();
+        }
+    }
+
     pub(super) fn open_queue(&mut self, cx: &mut Context<Self>) {
         self.ops.queue.open = true;
         cx.notify();
@@ -135,11 +187,25 @@ impl Workspace {
 
     pub(super) fn queue_button(&self, t: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let q = &self.ops.queue;
-        button("queue", if q.pause { "Paused" } else { "Queue" }, t)
-            .gap_1()
-            .child(q.waiting().to_string())
-            .text_color(rgb(t.accent))
-            .on_click(cx.listener(|s, _, _, cx| s.open_queue(cx)))
+        button(
+            "queue",
+            if q.pause
+                || self
+                    .ops
+                    .running
+                    .as_ref()
+                    .is_some_and(|a| a.control.paused())
+            {
+                "Paused"
+            } else {
+                "Queue"
+            },
+            t,
+        )
+        .gap_1()
+        .child(q.waiting().to_string())
+        .text_color(rgb(t.accent))
+        .on_click(cx.listener(|s, _, _, cx| s.open_queue(cx)))
     }
 
     pub(super) fn queue_card(&self, t: Palette, cx: &mut Context<Self>) -> Div {
@@ -190,7 +256,7 @@ impl Workspace {
             },
         )));
         let mut card = div()
-            .w(px(640.))
+            .w(px(686.))
             .p_4()
             .rounded_xl()
             .shadow_lg()
@@ -201,6 +267,31 @@ impl Workspace {
             .flex_col()
             .gap_2()
             .child(header);
+        let mut speeds = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .child("Copy limit");
+        for (id, label, kib) in [
+            ("rate-off", "Unlimited", 0),
+            ("rate-low", "256 KiB/s", 256),
+            ("rate-one", "1 MiB/s", 1024),
+            ("rate-five", "5 MiB/s", 5120),
+            ("rate-ten", "10 MiB/s", 10240),
+            ("rate-fifty", "50 MiB/s", 51200),
+        ] {
+            let rate = kib * 1024;
+            speeds = speeds.child(
+                button(id, label, t)
+                    .px_2()
+                    .when(q.limit == rate, |b| {
+                        b.bg(rgb(t.surface)).text_color(rgb(t.accent))
+                    })
+                    .on_click(cx.listener(move |s, _, _, cx| s.set_queue_limit(rate, cx))),
+            );
+        }
+        card = card.child(speeds);
         if let Some((_, summary)) = &q.current
             && let Some(active) = &self.ops.running
         {
@@ -234,6 +325,35 @@ impl Workspace {
                             )
                             .child(div().truncate().text_xs().child(text)),
                     )
+                    .when(!control.cancelled(), |row| {
+                        let c = control.clone();
+                        row.child(
+                            button(
+                                "current-pause",
+                                if c.paused() {
+                                    "Resume now"
+                                } else {
+                                    "Pause now"
+                                },
+                                t,
+                            )
+                            .on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    c.set_paused(!c.paused());
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .child(
+                            button("queue-background", "Background", t).on_click(cx.listener(
+                                |s, _, window, cx| {
+                                    s.ops.queue.open = false;
+                                    window.minimize_window();
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                    })
                     .child(
                         button(
                             "queue-cancel",
@@ -262,51 +382,65 @@ impl Workspace {
             );
         }
         if q.waiting() > 0 {
-            let rows = cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-                range
-                    .filter_map(|index| {
-                        let item = s.ops.queue.pending.get(index)?;
-                        let id = item.id;
-                        Some(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .h(px(38.))
-                                .child(div().flex_1().min_w_0().truncate().child(format!(
-                                    "{}.  {}",
-                                    index + 1,
-                                    item.summary()
-                                )))
-                                .child(
-                                    div()
-                                        .id(("remove-waiting", id))
-                                        .cursor_pointer()
-                                        .text_color(rgb(t.error))
-                                        .child("Remove")
-                                        .on_click(cx.listener(move |s, _, _, cx| {
-                                            let queue = &mut s.ops.queue;
-                                            queue.pending.retain(|job| job.id != id);
-                                            if queue.pending.is_empty() {
-                                                queue.pause = false;
-                                            }
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            });
+            let rows =
+                cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .filter_map(|index| {
+                            let item = s.ops.queue.pending.get(index)?;
+                            let id = item.id;
+                            Some(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .h(px(38.))
+                                    .child(div().flex_1().min_w_0().truncate().child(format!(
+                                        "{}.  {}",
+                                        index + 1,
+                                        item.summary()
+                                    )))
+                                    .when(index > 0, |row| {
+                                        row.child(
+                                            div()
+                                                .id(("run-next", id))
+                                                .cursor_pointer()
+                                                .px_2()
+                                                .text_color(rgb(t.accent))
+                                                .child("Run next")
+                                                .on_click(cx.listener(move |s, _, _, cx| {
+                                                    s.prioritize(id, cx)
+                                                })),
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .id(("remove-waiting", id))
+                                            .cursor_pointer()
+                                            .text_color(rgb(t.error))
+                                            .child("Remove")
+                                            .on_click(cx.listener(move |s, _, _, cx| {
+                                                let queue = &mut s.ops.queue;
+                                                queue.pending.retain(|job| job.id != id);
+                                                if queue.pending.is_empty() {
+                                                    queue.pause = false;
+                                                }
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                });
             card = card.child(
                 uniform_list("queue-list", q.waiting(), rows)
                     .w_full()
-                    .h(px(190.)),
+                    .h(px(154.)),
             );
         }
         let hint = if q.pause {
             "Paused. Resume starts the next waiting transfer once the current one ends."
         } else {
-            "Use Copy, Cut and Paste or drag files while a transfer is running. F10 toggles this view."
+            "Close to keep browsing. Background minimizes FilePika. F10 reopens the queue."
         };
         card = card.child(div().text_xs().text_color(rgb(t.muted)).child(hint));
         div()
@@ -326,6 +460,41 @@ mod tests {
     use super::{Transfer, Workspace};
     use gpui::{Modifiers, TestAppContext};
     use std::fs;
+
+    #[gpui::test]
+    fn queue_controls_follow_the_active_batch(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let out = root.join("out");
+        fs::create_dir(&out).unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(root.to_owned(), w, cx));
+        cx.run_until_parked();
+        ws.update(cx, |s, cx| {
+            s.set_queue_limit(1024 * 1024, cx);
+            for name in ["a", "b", "c"] {
+                fs::write(root.join(name), name).unwrap();
+                s.transfer(
+                    vec![root.join(name)],
+                    out.clone(),
+                    Transfer::Copy,
+                    false,
+                    cx,
+                );
+            }
+            let last = s.ops.queue.pending.back().unwrap().id;
+            s.prioritize(last, cx);
+            assert_eq!(s.ops.queue.pending.front().unwrap().id, last);
+            let c = s.ops.running.as_ref().unwrap().control.clone();
+            c.set_paused(true);
+            s.set_queue_limit(0, cx);
+            assert!(c.paused());
+            c.set_paused(false);
+        });
+        cx.run_until_parked();
+        for name in ["a", "b", "c"] {
+            assert!(out.join(name).exists());
+        }
+    }
 
     #[gpui::test]
     fn batches_run_in_order_and_leave_new_clipboard_intact(cx: &mut TestAppContext) {
