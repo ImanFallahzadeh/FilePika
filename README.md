@@ -90,8 +90,8 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 Open **Network & Cloud → Cloud**, press **Ctrl+Shift+K** (**Cmd+Shift+K** on macOS), or search for **Cloud storage** in Commands. For uploads, select local items before opening the panel. Downloads go to the active local folder.
 
-1. Install [rclone](https://rclone.org/downloads/) on PATH and restart FilePika. Both Standard and Media use this optional dependency. The integration was tested with rclone 1.76.1.
-2. Click **Set up accounts** or run `rclone config` in a terminal. Choose a new remote, give it a descriptive name such as `Work Drive`, then choose a backend below. Finish authorization in rclone and save the profile.
+1. Both Standard and Media downloads include [rclone 1.76.1](https://github.com/rclone/rclone/tree/v1.76.1) on Windows, macOS and Linux. No separate installation is needed.
+2. Click **Set up accounts** to open the bundled rclone configuration tool in a terminal. Choose a new remote, give it a descriptive name such as `Work Drive`, then choose a backend below. Finish authorization in rclone and save the profile.
 3. Click **Refresh profiles**, select a provider, optionally enter a starting path, then click the profile to connect. Enter connects when exactly one matching profile is available.
 
 | Provider | Backend | Starting path |
@@ -111,7 +111,7 @@ Open **Network & Cloud** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), 
 
 **Drives** opens a folder in a regular tab using your operating system's credentials. Choose a mapped Windows drive, a macOS volume or a detected Linux network mount. You can also paste an absolute path such as `\\server\share` on Windows or `/mnt/team` on Linux. Mount or authenticate the share in the OS first if needed. No extra software is required for this mode.
 
-**Server connections** use [rclone](https://rclone.org/downloads/) (tested with 1.76.1). Install it on PATH and restart FilePika. On Windows you can place `rclone.exe` in `%LOCALAPPDATA%\FilePika\bin`. This optional executable is separate from the app. FilePika uses a temporary in-memory remote configuration and does not save passwords to its preferences.
+**Server connections** use the same bundled rclone as cloud storage. FilePika uses a temporary in-memory remote configuration and does not save passwords to its preferences.
 
 | Protocol | Default port | Connection details |
 | --- | ---: | --- |
@@ -128,6 +128,8 @@ Enter the host without a URL scheme. Use Tab and Shift+Tab to switch fields and 
 Each selected folder keeps its name, subfolders, empty directories and hidden files. Local links and special files are rejected. The status line shows the current top-level item and its position in the batch. **Cancel** or Esc requests cancellation. **Disconnect** clears the session.
 
 FilePika checks for name conflicts before transferring and does not merge existing folders. Downloads are staged together before the final moves, which can partially complete if the filesystem changes. Interrupted uploads may leave completed or partial items on the server. Refresh before retrying. Remote transfers have no Undo.
+
+**Building from source** — Download the [official v1.76.1 ZIP](https://downloads.rclone.org/v1.76.1/) for the target (`windows-amd64`, `linux-amd64`, `osx-amd64` or `osx-arm64`). Keep the original archive name, set `FILEPIKA_RCLONE_DIR` to its absolute parent directory and build normally. The build verifies the pinned SHA-256 before embedding. Run the resulting executable with `--check-rclone` for an offline self-test. Without this variable, development builds use a separately installed rclone. See the [rclone license](packaging/rclone-LICENSE.txt).
 
 Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP, SFTP and S3 on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
 

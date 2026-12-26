@@ -48,6 +48,7 @@ pub(super) struct Operations {
     clipboard: Option<native::Files>,
     system: native::Bridge,
     network: Option<network::Panel>,
+    rclone: crate::rclone::Tool,
     menu: Option<Point<Pixels>>,
     palette: Option<palette::Picker>,
     archive: Option<archives::Dialog>,

@@ -44,6 +44,7 @@ jobs:
       CARGO_TERM_COLOR: never
       CARGO_PROFILE_RELEASE_STRIP: debuginfo
       PLATFORM: ${{ matrix.name }}
+      FILEPIKA_RCLONE_DIR: ${{ github.workspace }}/target/rclone
       TARGET: ${{ matrix.target }}
       VERSION: ${{ needs.version.outputs.number }}
     defaults:
@@ -73,6 +74,18 @@ jobs:
             ' "$file" > "$file.versioned"
             mv "$file.versioned" "$file"
           done
+      - name: Fetch rclone for the target (SHA-256 verified by build.rs)
+        run: |
+          case "$TARGET" in
+            x86_64-pc-windows-msvc) platform=windows-amd64 ;;
+            x86_64-unknown-linux-gnu) platform=linux-amd64 ;;
+            aarch64-apple-darwin) platform=osx-arm64 ;;
+            x86_64-apple-darwin) platform=osx-amd64 ;;
+            *) exit 1 ;;
+          esac
+          mkdir -p target/rclone
+          zip="rclone-v1.76.1-$platform.zip"
+          curl -fsSL --retry 3 "https://downloads.rclone.org/v1.76.1/$zip" -o "target/rclone/$zip"
       - name: Compile
         env:
           FILEPIKA_RELEASE: ${{ needs.version.outputs.number }}
@@ -80,6 +93,9 @@ jobs:
       - name: Package
         run: |
           mkdir out
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            "target/$TARGET/release/filepika" --check-rclone
+          fi
           binary="target/$TARGET/release/filepika"
           case "$RUNNER_OS" in
             Windows)
@@ -111,6 +127,7 @@ jobs:
             if ($process.ExitCode) { throw "$file failed with $($process.ExitCode)" }
           }
           Invoke-SetupStep ./out/FilePika-Windows-x64-Setup.exe /S
+          Invoke-SetupStep "$dir\filepika.exe" --check-rclone
           if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
           if ((Get-ItemProperty $key).Publisher -ne 'Iman Fallahzadeh') { throw 'Incorrect publisher' }
           if (!(Test-Path "$dir\LICENSE")) { throw 'Missing MIT license' }
@@ -169,6 +186,7 @@ jobs:
       - name: Verify embedded tools and package Media edition
         run: |
           binary="target/$TARGET/release/filepika"
+          if [[ "$RUNNER_OS" != Windows ]]; then "$binary" --check-rclone; fi
           case "$RUNNER_OS" in
             Windows)
               cp "$binary.exe" out/FilePika-Windows-x64-Media.exe
@@ -191,6 +209,8 @@ jobs:
         shell: pwsh
         run: |
           $exe = 'out/FilePika-Windows-x64-Media.exe'
+          $network = Start-Process $exe -ArgumentList '--check-rclone' -Wait -PassThru -WindowStyle Hidden
+          if ($network.ExitCode) { throw 'Embedded rclone failed' }
           $check = Start-Process $exe -ArgumentList '--check-media-tools' -Wait -PassThru -WindowStyle Hidden
           if ($check.ExitCode) { throw 'Embedded media tools failed' }
           ./packaging/windows/package.ps1 -Media -Binary $exe -Version $env:VERSION -OutputDir out
@@ -277,4 +297,4 @@ jobs:
           fi
           gh release create "$TAG" "${files[@]}" SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "FilePika $TAG" --latest="$promote" \
-            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Choose Standard (smaller, uses system tools for video) or Media (includes FFmpeg and FFprobe from FFmpeg 8.1.4 under LGPL v2.1 or later, source, license and build script attached). Verify downloads with SHA256SUMS.txt. [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING.md)"
+            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Both editions include [rclone 1.76.1](https://github.com/rclone/rclone/tree/v1.76.1) for cloud storage and server transfers ([MIT license](https://github.com/$GH_REPO/blob/$GITHUB_SHA/packaging/rclone-LICENSE.txt)). Choose Standard (smaller, uses system tools for video) or Media (includes FFmpeg and FFprobe from FFmpeg 8.1.4 under LGPL v2.1 or later, source, license and build script attached). Verify downloads with SHA256SUMS.txt. [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING.md)"

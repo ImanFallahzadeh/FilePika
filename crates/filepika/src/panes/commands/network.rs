@@ -7,31 +7,6 @@ use zeroize::{Zeroize, Zeroizing};
 
 mod cloud;
 
-fn executable() -> io::Result<PathBuf> {
-    let program = if cfg!(windows) {
-        "rclone.exe"
-    } else {
-        "rclone"
-    };
-    let private = dirs::data_local_dir().map(|p| p.join("FilePika/bin"));
-    let paths = std::env::var_os("PATH").unwrap_or_default();
-    private
-        .into_iter()
-        .chain(std::env::split_paths(&paths))
-        .chain([
-            PathBuf::from("/opt/homebrew/bin"),
-            PathBuf::from("/usr/local/bin"),
-        ])
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(program))
-        .find(|path| path.is_file())
-        .ok_or_else(|| {
-            io::Error::other(
-                "Install rclone on PATH and restart FilePika. Mounted drives work without it.",
-            )
-        })
-}
-
 #[cfg(windows)]
 fn drives() -> Vec<PathBuf> {
     crate::drives::mapped_drives()
@@ -337,6 +312,7 @@ impl Workspace {
             _ => "Connecting…",
         }
         .into();
+        let tool = self.ops.rclone.clone();
         let protocol = p.protocol;
         let start_path = p.inputs[0].text.trim_matches('/').to_owned();
         if let Request::Cloud(account) = &req
@@ -378,7 +354,9 @@ impl Workspace {
                     Ok(Outcome::Path(path))
                 };
                 match req {
-                    Request::Discover => net::accounts(&executable()?, &c).map(Outcome::Profiles),
+                    Request::Discover => {
+                        net::accounts(&tool.executable()?, &c).map(Outcome::Profiles)
+                    }
                     Request::Cloud(account) => listed(Arc::new(Remote::cloud(account)), start_path),
                     Request::Open(path) => open(path),
                     Request::Connect => {
@@ -387,7 +365,7 @@ impl Workspace {
                             return open(host.into());
                         };
                         let remote = Remote::connect(
-                            executable()?,
+                            tool.executable()?,
                             protocol,
                             &host,
                             &port,

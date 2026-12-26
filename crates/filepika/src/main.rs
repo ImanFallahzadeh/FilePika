@@ -9,6 +9,7 @@ use std::{ops::Range, path::PathBuf};
 mod drives;
 mod library;
 mod media_tools;
+mod rclone;
 mod updater;
 use filepika_core::operations::archive;
 #[derive(Default)]
@@ -477,6 +478,14 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    #[cfg(bundled_rclone)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-rclone")) {
+        if let Err(error) = rclone::check() {
+            eprintln!("Bundled rclone failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(bundled_media)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-media-tools")) {
         let tools = media_tools::Tools::new().expect("extract media tools");

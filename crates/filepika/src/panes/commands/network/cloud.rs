@@ -112,7 +112,7 @@ impl Cloud {
                 .child(button("cloud-config","Set up accounts",t).bg(rgb(t.surface))
                     .when(!busy,|b|b.on_click(cx.listener(|s,_,_,cx|{
                         let Some(p)=&mut s.ops.network else{return};
-                        match configure(){
+                        match configure(s.ops.rclone.clone()){
                             Ok(())=>{p.error=false;p.message="Finish rclone config in the terminal, then click Refresh profiles.".into();}
                             Err(e)=>{p.error=true;p.message=e.to_string();}
                         }
@@ -125,9 +125,9 @@ impl Cloud {
 }
 
 // Keep interactive OAuth and access-key prompts outside the FilePika process.
-fn configure() -> io::Result<()> {
+fn configure(tool: crate::rclone::Tool) -> io::Result<()> {
     use std::process::Command;
-    let exe = executable()?;
+    let exe = tool.executable()?;
     #[cfg(windows)]
     let mut command = {
         use std::os::windows::process::CommandExt;
@@ -176,6 +176,7 @@ fn configure() -> io::Result<()> {
     let mut child = command.spawn()?;
     std::thread::spawn(move || {
         let _ = child.wait();
+        drop(tool);
     });
     Ok(())
 }
