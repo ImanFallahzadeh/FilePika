@@ -50,7 +50,7 @@ impl Tool {
         {
             let root = self.root()?;
             let base = if cfg!(windows) {
-                root.join("mingw64")
+                root.join("ucrt64")
             } else {
                 root.clone()
             };
@@ -86,7 +86,7 @@ impl Tool {
     pub(super) fn command(&self) -> io::Result<Command> {
         #[cfg(bundled_git)]
         let path = self.root()?.join(if cfg!(windows) {
-            "mingw64/bin/git.exe"
+            "ucrt64/bin/git.exe"
         } else {
             "bin/git"
         });
