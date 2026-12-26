@@ -2,24 +2,30 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Session {
     panes: Vec<SavedPane>,
     active: usize,
     split: bool,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct SavedPane {
     tabs: Vec<SavedTab>,
     active: usize,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct SavedTab {
     path: PathBuf,
     grid: bool,
     preview: bool,
     hidden: bool,
     zoom: usize,
+    #[serde(default)]
+    group: Option<String>,
+    #[serde(default)]
+    sort: String,
+    #[serde(default)]
+    descending: bool,
 }
 
 impl Session {
@@ -34,7 +40,12 @@ impl Session {
 
     fn read(dir: &Path) -> Option<Self> {
         let bytes = fs::read(dir.join("session.json")).ok()?;
-        let mut session: Self = serde_json::from_slice(&bytes).ok()?;
+        let session: Self = serde_json::from_slice(&bytes).ok()?;
+        session.available()
+    }
+
+    fn available(self) -> Option<Self> {
+        let mut session = self;
         if !(1..=2).contains(&session.panes.len()) {
             return None;
         }
@@ -61,6 +72,34 @@ impl Session {
     }
 }
 
+impl Browser {
+    fn append_saved(&mut self, pane: SavedPane, cx: &mut Context<Self>) {
+        let start = self.tabs.len();
+        for saved in pane.tabs {
+            let mut tab = Tab::new(self.next_id, saved.path, cx);
+            self.next_id += 1;
+            tab.grid = saved.grid;
+            tab.preview = saved.preview;
+            tab.hidden = saved.hidden;
+            tab.group = saved.group;
+            tab.sort = [Sort::Kind, Sort::Modified, Sort::Size]
+                .into_iter()
+                .find(|sort| sort.label() == saved.sort)
+                .unwrap_or_default();
+            tab.descending = saved.descending;
+            tab.icon_zoom = saved.zoom.min(view::ICON_SCALES.len() - 1);
+            self.tabs.push(tab);
+        }
+        self.active = start + pane.active;
+        for index in start..self.tabs.len() {
+            self.load_at(index, cx);
+        }
+    }
+}
+
+mod layouts;
+pub(super) use layouts::Manager;
+
 impl Workspace {
     fn snapshot(&self, cx: &App) -> Session {
         let panes = self
@@ -84,6 +123,9 @@ impl Workspace {
                         preview: tab.preview,
                         hidden: tab.hidden,
                         zoom: tab.icon_zoom,
+                        group: tab.group.clone(),
+                        sort: tab.sort.label().into(),
+                        descending: tab.descending,
                     });
                 }
                 SavedPane { tabs, active }
@@ -97,6 +139,7 @@ impl Workspace {
     }
 
     fn restore(&mut self, session: Session, window: &mut Window, cx: &mut Context<Self>) {
+        self.panes.truncate(session.panes.len());
         self.split = session.split;
         for (i, pane) in session.panes.into_iter().enumerate() {
             if i == self.panes.len() {
@@ -105,19 +148,7 @@ impl Workspace {
             self.panes[i].update(cx, |b, cx| {
                 b.split = self.split;
                 b.tabs.clear();
-                for saved in pane.tabs {
-                    let mut tab = Tab::new(b.next_id, saved.path, cx);
-                    b.next_id += 1;
-                    tab.grid = saved.grid;
-                    tab.preview = saved.preview;
-                    tab.hidden = saved.hidden;
-                    tab.icon_zoom = saved.zoom.min(view::ICON_SCALES.len() - 1);
-                    b.tabs.push(tab);
-                }
-                b.active = pane.active;
-                for index in 0..b.tabs.len() {
-                    b.load_at(index, cx);
-                }
+                b.append_saved(pane, cx);
             });
         }
         self.focus_pane(session.active, window, cx);

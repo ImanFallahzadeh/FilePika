@@ -27,6 +27,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Preview files** | Press Space for Quick Look, Ctrl+G for Grid or Alt+P for the preview panel. |
 | **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
 | **Folder tree** | Expand a drive or folder with its arrow. Click a folder to open it, or Ctrl-click (Cmd-click on macOS) to open a tab. |
+| **Workspaces and named tab groups** | Open **F12** or **Commands → Workspaces**. Save a layout or add a group of tabs to the current pane. |
 | **Session restore** | Enable **Settings → Browsing → Restore tabs and panes** to reopen folders, display options and the active pane at the next normal launch. Opening a specific path bypasses the saved session. |
 | **Work with archives** | Compress a selection into ZIP or 7z, browse an archive in a tab, or extract it beside the original. |
 | **Find a file** | Type anywhere in the browser to filter the current folder. Matching ignores case. Folders appear first. |
@@ -85,13 +86,32 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
 
+## Cloud storage
+
+Open **Network & Cloud → Cloud**, press **Ctrl+Shift+K** (**Cmd+Shift+K** on macOS), or search for **Cloud storage** in Commands. For uploads, select local items before opening the panel. Downloads go to the active local folder.
+
+1. Both Standard and Media downloads include [rclone 1.76.1](https://github.com/rclone/rclone/tree/v1.76.1) on Windows, macOS and Linux. No separate installation is needed.
+2. Click **Set up accounts** to open the bundled rclone configuration tool in a terminal. Choose a new remote, give it a descriptive name such as `Work Drive`, then choose a backend below. Finish authorization in rclone and save the profile.
+3. Click **Refresh profiles**, select a provider, optionally enter a starting path, then click the profile to connect. Enter connects when exactly one matching profile is available.
+
+| Provider | Backend | Starting path |
+| --- | --- | --- |
+| [Google Drive](https://rclone.org/drive/) | `drive` | Optional folder relative to the configured root |
+| [OneDrive](https://rclone.org/onedrive/) | `onedrive` | Optional folder in the configured drive |
+| [Dropbox](https://rclone.org/dropbox/) | `dropbox` | Optional folder in the configured account |
+| [Amazon S3 and compatible storage](https://rclone.org/s3/) | `s3` | Use `bucket/prefix` for direct access or leave blank to list buckets. Open a bucket before uploading. |
+
+Use **Open folder**, **Up**, **Refresh** or F5, and select files or folders for **Download** or **Upload**. Esc cancels a running request. Check for partial uploads after cancellation. Empty folders may not persist on object storage. The local F10 queue and its bandwidth controls do not apply to these transfers.
+
+FilePika lists supported profiles from the default rclone configuration. Environment-only remotes, single-letter names and configurations requiring an interactive password are unsupported. **Disconnect** closes the current view. Manage or remove profiles through `rclone config`.
+
 ## Network drives and servers
 
-Open **Network** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), or search for **Network** in the command palette.
+Open **Network & Cloud** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), or search for **Network** in the command palette.
 
 **Drives** opens a folder in a regular tab using your operating system's credentials. Choose a mapped Windows drive, a macOS volume or a detected Linux network mount. You can also paste an absolute path such as `\\server\share` on Windows or `/mnt/team` on Linux. Mount or authenticate the share in the OS first if needed. No extra software is required for this mode.
 
-**Server connections** use [rclone](https://rclone.org/downloads/) (tested with 1.76.1). Install it on PATH and restart FilePika. On Windows you can place `rclone.exe` in `%LOCALAPPDATA%\FilePika\bin`. This optional executable is separate from the app. FilePika uses a temporary in-memory remote configuration and does not save passwords to its preferences.
+**Server connections** use the same bundled rclone as cloud storage. FilePika uses a temporary in-memory remote configuration and does not save passwords to its preferences.
 
 | Protocol | Default port | Connection details |
 | --- | ---: | --- |
@@ -109,7 +129,9 @@ Each selected folder keeps its name, subfolders, empty directories and hidden fi
 
 FilePika checks for name conflicts before transferring and does not merge existing folders. Downloads are staged together before the final moves, which can partially complete if the filesystem changes. Interrupted uploads may leave completed or partial items on the server. Refresh before retrying. Remote transfers have no Undo.
 
-Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP and SFTP on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
+**Building from source** — Download the [official v1.76.1 ZIP](https://downloads.rclone.org/v1.76.1/) for the target (`windows-amd64`, `linux-amd64`, `osx-amd64` or `osx-arm64`). Keep the original archive name, set `FILEPIKA_RCLONE_DIR` to its absolute parent directory and build normally. The build verifies the pinned SHA-256 before embedding. Run the resulting executable with `--check-rclone` for an offline self-test. Without this variable, development builds use a separately installed rclone. See the [rclone license](packaging/rclone-LICENSE.txt).
+
+Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP, SFTP and S3 on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
 
 ## Command palette and terminal
 
@@ -323,7 +345,20 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 
 ### Transfer progress and history
 
-**Transfer queue · F10** — While a local copy or move is running, use Ctrl+C or Ctrl+X followed by Ctrl+V, or drag another selection to a folder. Each batch keeps its source paths and destination and starts in submission order. Open **Queue** to remove a waiting batch, clear all waiting transfers, pause after the current batch, or resume. Closing the panel keeps transfers running.
+### Workspaces and named tab groups · F12
+
+- **Workspaces** saves both panes, the split state, active pane and tab, folder paths, sorting, hidden files, grid/list, icon size and preview visibility. **Restore** replaces the current layout. Save it first if you want to switch back.
+- **Named tab groups** saves the active pane’s folder tabs. **Add tabs** appends them to the active pane with their group name. Existing tabs stay open.
+- Type a name and press Enter or click **Save**. Repeat Save to replace an existing name. Click **Delete** twice to remove a saved layout. Missing folders are skipped and archive views are excluded. If no folders are available, the current layout stays open.
+- Named layouts are stored separately from automatic startup session restore.
+
+### Transfer queue · F10
+
+While a local copy or move is running, use Ctrl+C or Ctrl+X followed by Ctrl+V, or drag another selection to a folder. Each batch keeps its source paths and destination and starts in submission order. Open **Queue** to remove a waiting batch, clear all waiting transfers, pause after the current batch, or resume. Closing the panel keeps transfers running.
+
+- **Pause now** stops the current batch at the next checkpoint. **Resume now** continues from that point. **Pause after current** only holds waiting batches. **Run next** moves a waiting batch to the front.
+- **Copy limit** applies to the current and subsequent local copies in this window. Choose 256 KiB/s, 1, 5, 10 or 50 MiB/s, or Unlimited. Same-volume moves are filesystem renames and have no byte stream to throttle.
+- **Background** minimizes FilePika. Closing a window during an active transfer also minimizes it. A paused transfer or conflict needs your attention before closing. Restore the window to respond to prompts. Transfers require the application to stay running and do not resume after process termination or reboot.
 
 An error or cancellation pauses the remaining queue. **Resume** starts the next waiting batch. Retry any unfinished items from the stopped batch separately. Each successful batch has its own undo entry. The queue lives in the current window and excludes network, archive and folder sync jobs.
 
@@ -413,6 +448,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Choose a folder | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
 | Settings | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 | Command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
+| Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |

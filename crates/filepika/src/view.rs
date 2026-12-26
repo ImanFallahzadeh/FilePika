@@ -145,6 +145,10 @@ impl Browser {
                 .unwrap_or(path.as_os_str())
                 .to_string_lossy()
                 .into_owned();
+            let name = match &tab.group {
+                Some(group) => format!("{} · {name}", group.chars().take(10).collect::<String>()),
+                None => name,
+            };
             let label = row()
                 .id(("tab", tab.id))
                 .debug_selector(|| format!("tab-{i}"))
@@ -619,7 +623,7 @@ impl Browser {
             .child(places)
             .child(control(t,"network").flex_shrink_0()
                 .child(icon("M4 4H20V11H4ZM8 8H9M12 11V16M4 16H20M4 16V20M20 16V20M12 16V20",t.accent))
-                .child("Network")
+                .child("Network & Cloud")
                 .on_click(cx.listener(|_,_,_,cx|cx.emit(PaneEvent::Network))))
             .child(
                 control(t, "split")

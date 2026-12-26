@@ -30,6 +30,7 @@ impl EventEmitter<PaneEvent> for Browser {}
 // Collapsing the split hides the inactive entity without dropping its state.
 pub(super) struct Workspace {
     ops: commands::Operations,
+    layouts: Option<session::Manager>,
     preferences: Option<preferences::Panel>,
     updates: preferences::Updates,
     panes: Vec<Entity<Browser>>,
@@ -42,6 +43,7 @@ impl Workspace {
     pub fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut workspace = Self {
             ops: Default::default(),
+            layouts: None,
             preferences: None,
             updates: Default::default(),
             panes: Vec::new(),
@@ -50,6 +52,7 @@ impl Workspace {
             dashboard: false,
         };
         workspace.add_pane(path, window, cx);
+        workspace.setup_background(window, cx);
         if crate::updater::official() && !cx.global::<Settings>().disable_updates {
             workspace.check_updates(cx);
         }

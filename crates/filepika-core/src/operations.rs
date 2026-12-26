@@ -4,6 +4,7 @@ pub mod automation;
 pub mod conflict;
 pub mod encryption;
 pub mod network;
+mod pacing;
 pub mod plugins;
 pub mod sync;
 use renamore::rename_exclusive;
@@ -137,6 +138,7 @@ pub struct Progress {
 
 #[derive(Default)]
 pub struct Control {
+    gate: pacing::Gate,
     cancelled: AtomicBool,
     progress: Mutex<Progress>,
     #[cfg(test)]
@@ -146,6 +148,7 @@ pub struct Control {
 impl Control {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
+        self.gate.wake();
     }
     pub fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
@@ -154,6 +157,9 @@ impl Control {
         self.progress.lock().unwrap().clone()
     }
     fn check(&self) -> io::Result<()> {
+        self.wait_for(0)
+    }
+    fn interrupted(&self) -> io::Result<()> {
         if self.cancelled() {
             Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"))
         } else {
@@ -234,11 +240,13 @@ fn walk(source: &Path, dest: Option<&Path>, control: &Control) -> io::Result<[u8
             let mut bytes = 0;
             loop {
                 control.check()?;
-                let n = input.read(&mut buf)?;
+                let chunk = control.chunk_size(buf.len());
+                let n = input.read(&mut buf[..chunk])?;
                 if n == 0 {
                     break;
                 }
                 if let Some(out) = &mut output {
+                    control.wait_for(n)?;
                     out.write_all(&buf[..n])?;
                 }
                 hash.update(&buf[..n]);

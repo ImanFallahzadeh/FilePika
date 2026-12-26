@@ -55,7 +55,7 @@ def main():
             else:
                 raise RuntimeError(f"{protocol} server did not start")
         subprocess.run(
-            ["cargo", "test", "--locked", "-p", "filepika-core", "loopback_transfer",
+            ["cargo", "test", "--locked", "-p", "filepika-core", "loopback",
              "--", "--ignored"],
             env=env, check=True,
         )
