@@ -1,9 +1,11 @@
 use super::*;
-use filepika_core::operations::network::{self as net, Item, Protocol, Remote};
+use filepika_core::operations::network::{self as net, Account, Item, Protocol, Provider, Remote};
 use std::io;
 #[cfg(unix)]
 use std::path::Path;
 use zeroize::{Zeroize, Zeroizing};
+
+mod cloud;
 
 fn executable() -> io::Result<PathBuf> {
     let program = if cfg!(windows) {
@@ -109,6 +111,7 @@ struct Session {
 }
 pub(super) struct Panel {
     protocol: Option<Protocol>,
+    cloud: Option<cloud::Cloud>,
     inputs: [Prompt; 5],
     focus: usize,
     paths: Vec<PathBuf>,
@@ -131,6 +134,7 @@ impl Drop for Panel {
 impl Panel {
     fn select(&mut self, protocol: Option<Protocol>) {
         self.inputs[3].text.zeroize();
+        self.cloud = None;
         self.protocol = protocol;
         self.inputs = std::array::from_fn(|_| field(String::new()));
         if let Some(p) = protocol {
@@ -143,6 +147,13 @@ impl Panel {
     fn note(&self) -> &str {
         if !self.message.is_empty() {
             return &self.message;
+        }
+        if let Some(cloud) = &self.cloud {
+            return if cloud.provider == Provider::S3 {
+                "Open a bucket or enter bucket/prefix before selecting a profile."
+            } else {
+                "Choose a profile to connect. The starting folder is optional."
+            };
         }
         match self.protocol {
             None => "Open an absolute path in a new tab using your system credentials.",
@@ -162,6 +173,8 @@ impl Panel {
     }
 }
 enum Request {
+    Discover,
+    Cloud(Account),
     Connect,
     Open(PathBuf),
     List(String),
@@ -169,6 +182,7 @@ enum Request {
     Upload,
 }
 enum Outcome {
+    Profiles(Vec<Account>),
     Path(PathBuf),
     Listed(Session),
     Downloaded,
@@ -184,6 +198,7 @@ impl Workspace {
         let local = tab.history.current().to_owned();
         self.ops.network = Some(Panel {
             protocol: None,
+            cloud: None,
             inputs: std::array::from_fn(|_| field(String::new())),
             focus: 0,
             paths: vec![],
@@ -220,6 +235,20 @@ impl Workspace {
             }
         } else if p.busy.is_none() && p.session.is_none() {
             match k.key.as_str() {
+                "enter" if !e.is_held && p.cloud.is_some() => {
+                    let cloud = p.cloud.as_ref().unwrap();
+                    let mut matches = cloud
+                        .accounts
+                        .iter()
+                        .filter(|a| a.provider() == cloud.provider);
+                    if let Some(account) = matches.next().cloned()
+                        && matches.next().is_none()
+                    {
+                        self.request(Request::Cloud(account), cx)
+                    } else {
+                        p.message = "Select a profile from the list.".into();
+                    }
+                }
                 "enter" if !e.is_held => self.request(Request::Connect, cx),
                 "tab" if p.protocol.is_some() => {
                     p.focus = (p.focus + if k.modifiers.shift { 4 } else { 1 }) % 5
@@ -302,12 +331,19 @@ impl Workspace {
         p.busy = Some(c.clone());
         p.error = false;
         p.message = match req {
+            Request::Discover => "Reading cloud profiles…",
             Request::Download => "Downloading…",
             Request::Upload => "Uploading…",
             _ => "Connecting…",
         }
         .into();
         let protocol = p.protocol;
+        let start_path = p.inputs[0].text.trim_matches('/').to_owned();
+        if let Request::Cloud(account) = &req
+            && let Some(cloud) = &mut p.cloud
+        {
+            cloud.connected = account.name().to_owned();
+        }
         let creds = if matches!(req, Request::Connect) {
             let password = Zeroizing::new(std::mem::take(&mut p.inputs[3].text));
             p.inputs[3].selection = 0..0;
@@ -342,6 +378,8 @@ impl Workspace {
                     Ok(Outcome::Path(path))
                 };
                 match req {
+                    Request::Discover => net::accounts(&executable()?, &c).map(Outcome::Profiles),
+                    Request::Cloud(account) => listed(Arc::new(Remote::cloud(account)), start_path),
                     Request::Open(path) => open(path),
                     Request::Connect => {
                         let ([host, port, user, _, path], password) = creds.unwrap();
@@ -384,6 +422,12 @@ impl Workspace {
                 let cancelled = p.busy.take().unwrap().cancelled();
 
                 match result {
+                    Ok(Outcome::Profiles(accounts)) if !cancelled => {
+                        if let Some(cloud) = &mut p.cloud {
+                            cloud.accounts = accounts;
+                        }
+                        p.message.clear();
+                    }
                     Ok(Outcome::Path(path)) if !cancelled => {
                         s.ops.network = None;
                         s.panes[s.active].update(cx, |b, cx| b.new_tab(path, cx));
@@ -481,7 +525,7 @@ impl Workspace {
                         div()
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
-                            .child("Network"),
+                            .child("Network & Cloud"),
                     )
                     .child(
                         button("network-close", if busy { "Cancel" } else { "Close" }, t).on_click(
@@ -500,6 +544,7 @@ impl Workspace {
             );
         if let Some(session) = &p.session {
             let path = session.path.clone();
+            let bucket_root = session.remote.bucket_root(&path);
             let mut tools = div().flex().items_center().gap_1();
             if !path.is_empty() && path != "/" {
                 let parent = match path.rsplit_once('/') {
@@ -521,8 +566,12 @@ impl Workspace {
                         .text_color(rgb(t.accent))
                         .child(format!(
                             "{}  ·  {}  /  {}",
-                            p.protocol.unwrap().label(),
-                            p.inputs[0].text,
+                            p.cloud
+                                .as_ref()
+                                .map(|c| c.provider.label())
+                                .or_else(|| p.protocol.map(Protocol::label))
+                                .unwrap_or_default(),
+                            p.cloud.as_ref().map_or(&p.inputs[0].text, |c| &c.connected),
                             path
                         )),
                 )
@@ -536,7 +585,7 @@ impl Workspace {
                             p.session = None;
                             p.message.clear();
                             p.error = false;
-                            p.focus = 3;
+                            p.focus = if p.cloud.is_some() { 0 } else { 3 };
                             cx.notify()
                         }))
                     }),
@@ -657,8 +706,10 @@ impl Workspace {
                     button("network-upload", "Upload", t)
                         .bg(rgb(t.active))
                         .text_color(rgb(t.accent))
-                        .when(p.upload.is_empty() || busy, |el| el.opacity(0.45))
-                        .when(!p.upload.is_empty() && !busy, |el| {
+                        .when(p.upload.is_empty() || busy || bucket_root, |el| {
+                            el.opacity(0.45)
+                        })
+                        .when(!p.upload.is_empty() && !busy && !bucket_root, |el| {
                             el.on_click(cx.listener(|s, _, _, cx| s.request(Request::Upload, cx)))
                         }),
                 );
@@ -680,13 +731,13 @@ impl Workspace {
                 let label = protocol.map_or("Drives", Protocol::label);
                 bar = bar.child(
                     button(label, label, t)
-                        .when(protocol == p.protocol, |el| {
+                        .when(protocol == p.protocol && p.cloud.is_none(), |el| {
                             el.bg(rgb(t.active)).text_color(rgb(t.accent))
                         })
                         .when(!busy, |el| {
                             el.on_click(cx.listener(move |s, _, _, cx| {
                                 let p = s.ops.network.as_mut().unwrap();
-                                if p.protocol != protocol {
+                                if p.protocol != protocol || p.cloud.is_some() {
                                     p.select(protocol);
                                     cx.notify()
                                 }
@@ -694,8 +745,26 @@ impl Workspace {
                         }),
                 );
             }
+            bar = bar.child(
+                button("network-cloud", "Cloud", t)
+                    .when(p.cloud.is_some(), |b| {
+                        b.bg(rgb(t.active)).text_color(rgb(t.accent))
+                    })
+                    .when(!busy, |b| {
+                        b.on_click(cx.listener(|s, _, _, cx| s.open_cloud(cx)))
+                    }),
+            );
             card = card.child(bar);
-            let fields: &[&str] = if p.protocol.is_none() {
+            if let Some(cloud) = &p.cloud {
+                card = card.child(cloud.providers(t, busy, cx));
+            }
+            let fields: &[&str] = if let Some(cloud) = &p.cloud {
+                if cloud.provider == Provider::S3 {
+                    &["Bucket / prefix"]
+                } else {
+                    &["Start folder"]
+                }
+            } else if p.protocol.is_none() {
                 &["Folder path"]
             } else {
                 &["Host", "Port", "Username", "Password", "Remote path"]
@@ -750,56 +819,60 @@ impl Workspace {
                         ),
                 );
             }
-            if p.protocol.is_none() {
-                let mut folders = div()
-                    .id("mounted-drives")
-                    .h(px(142.))
-                    .overflow_y_scroll()
-                    .rounded_md()
-                    .bg(rgb(t.rail))
-                    .p_2();
-                if p.paths.is_empty() {
-                    folders = folders.child(div().p_2().text_color(rgb(t.muted)).child(
+            if let Some(cloud) = &p.cloud {
+                card = card.child(cloud.profiles(t, busy, cx));
+            } else {
+                if p.protocol.is_none() {
+                    let mut folders = div()
+                        .id("mounted-drives")
+                        .h(px(142.))
+                        .overflow_y_scroll()
+                        .rounded_md()
+                        .bg(rgb(t.rail))
+                        .p_2();
+                    if p.paths.is_empty() {
+                        folders = folders.child(div().p_2().text_color(rgb(t.muted)).child(
                         if cfg!(windows) {
                             r"No mapped drives found. Enter a UNC path such as \\server\share."
                         } else {
                             "No volumes detected. Enter a mount path or choose a protocol above."
                         },
                     ));
+                    }
+                    for (i, path) in p.paths.iter().cloned().enumerate() {
+                        folders = folders.child(
+                            div()
+                                .id(("drive", i))
+                                .h(px(32.))
+                                .px_2()
+                                .cursor_pointer()
+                                .hover(move |el| el.bg(rgb(t.hover)))
+                                .truncate()
+                                .child(path.display().to_string())
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    s.request(Request::Open(path.clone()), cx)
+                                })),
+                        );
+                    }
+                    card = card.child(folders);
                 }
-                for (i, path) in p.paths.iter().cloned().enumerate() {
-                    folders = folders.child(
-                        div()
-                            .id(("drive", i))
-                            .h(px(32.))
-                            .px_2()
-                            .cursor_pointer()
-                            .hover(move |el| el.bg(rgb(t.hover)))
-                            .truncate()
-                            .child(path.display().to_string())
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                s.request(Request::Open(path.clone()), cx)
-                            })),
-                    );
-                }
-                card = card.child(folders);
+                card = card.child(
+                    div().flex().justify_end().child(
+                        button(
+                            "network-connect",
+                            if p.protocol.is_some() {
+                                "Connect"
+                            } else {
+                                "Open in new tab"
+                            },
+                            t,
+                        )
+                        .bg(rgb(t.active))
+                        .text_color(rgb(t.accent))
+                        .on_click(cx.listener(|s, _, _, cx| s.request(Request::Connect, cx))),
+                    ),
+                );
             }
-            card = card.child(
-                div().flex().justify_end().child(
-                    button(
-                        "network-connect",
-                        if p.protocol.is_some() {
-                            "Connect"
-                        } else {
-                            "Open in new tab"
-                        },
-                        t,
-                    )
-                    .bg(rgb(t.active))
-                    .text_color(rgb(t.accent))
-                    .on_click(cx.listener(|s, _, _, cx| s.request(Request::Connect, cx))),
-                ),
-            );
         }
         card = card.child(
             div()
@@ -937,6 +1010,30 @@ mod tests {
         click(cx, "network-all");
         assert!(selected(cx).is_empty());
     }
+    #[gpui::test]
+    fn cloud_switches_clear_the_previous_fields(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(dir.path().to_owned(), w, cx));
+        cx.simulate_keystrokes("ctrl-shift-k");
+        cx.run_until_parked();
+        for provider in super::Provider::ALL {
+            click(cx, provider.label());
+            ws.read_with(cx, |s, _| {
+                let p = s.ops.network.as_ref().unwrap();
+                assert_eq!(p.cloud.as_ref().unwrap().provider, provider);
+                assert!(p.inputs[0].text.is_empty());
+            });
+            cx.simulate_keystrokes("a");
+        }
+        click(cx, "SFTP");
+        ws.read_with(cx, |s, _| {
+            let p = s.ops.network.as_ref().unwrap();
+            assert!(p.cloud.is_none());
+            assert_eq!(p.protocol, Some(Protocol::Sftp));
+            assert!(p.inputs[0].text.is_empty());
+        });
+    }
+
     #[gpui::test]
     fn network_dialog_and_drives(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();

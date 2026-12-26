@@ -362,10 +362,14 @@ impl Workspace {
                 }
                 return;
             }
-            if k.key == "k" && !k.modifiers.shift {
+            if k.key == "k" {
                 cx.stop_propagation();
                 if !e.is_held {
-                    self.open_network(cx);
+                    if k.modifiers.shift {
+                        self.open_cloud(cx);
+                    } else {
+                        self.open_network(cx);
+                    }
                 }
                 return;
             }

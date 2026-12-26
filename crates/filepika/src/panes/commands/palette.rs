@@ -7,6 +7,7 @@ enum PaletteAction {
     Queue,
     Layouts,
     Network,
+    Cloud,
     Settings,
     Updates,
     Split,
@@ -92,6 +93,11 @@ impl Workspace {
                 add("Open selected folder in terminal", "", Terminal(true));
             }
         }
+        add(
+            "Cloud storage · Google Drive / OneDrive / Dropbox / S3",
+            "Ctrl+Shift+K",
+            Cloud,
+        );
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
         add("File history", "", Activity);
         add("Automation rules", "", Automation);
@@ -199,6 +205,7 @@ impl Workspace {
             Console => self.show_console(cx),
             Layouts => self.open_layouts(cx),
             Queue => self.open_queue(cx),
+            Cloud => self.open_cloud(cx),
             Network => self.open_network(cx),
             Compare => self.compare_folders(cx),
             Analyze(mode) => self.analyze(mode, cx),

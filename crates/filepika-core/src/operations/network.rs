@@ -43,7 +43,15 @@ pub struct Item {
     pub is_dir: bool,
 }
 
-pub struct Remote {
+mod cloud;
+pub use cloud::{Account, Provider, accounts};
+
+pub struct Remote(Connection);
+enum Connection {
+    Server(Server),
+    Cloud(Account),
+}
+struct Server {
     exe: PathBuf,
     protocol: Protocol,
     host: String,
@@ -54,6 +62,12 @@ pub struct Remote {
 }
 
 fn base(exe: &Path) -> Command {
+    let mut cmd = common(exe);
+    cmd.args(["--config", if cfg!(windows) { "NUL" } else { "/dev/null" }]);
+    cmd
+}
+
+fn common(exe: &Path) -> Command {
     let mut cmd = Command::new(exe);
     #[cfg(windows)]
     {
@@ -71,8 +85,6 @@ fn base(exe: &Path) -> Command {
         }
     }
     cmd.args([
-        "--config",
-        if cfg!(windows) { "NUL" } else { "/dev/null" },
         "--ask-password=false",
         "--retries",
         "1",
@@ -174,7 +186,7 @@ impl Remote {
             }
             Zeroizing::new(String::from_utf8_lossy(&output.stdout).trim().to_owned())
         };
-        Ok(Self {
+        Ok(Self(Connection::Server(Server {
             exe,
             protocol,
             host: host.into(),
@@ -182,8 +194,10 @@ impl Remote {
             user: user.into(),
             password,
             known_hosts,
-        })
+        })))
     }
+}
+impl Server {
     fn command(&self) -> Command {
         let mut cmd = base(&self.exe);
         let prefix = "RCLONE_CONFIG_FILEPIKA_";
@@ -229,58 +243,97 @@ impl Remote {
         }
         cmd
     }
-    fn run(&self, mut cmd: Command, c: &Control, listing: bool) -> io::Result<Vec<u8>> {
-        c.check()?;
-        let mut proc = cmd.spawn()?;
-        let stdout = proc.stdout.take().unwrap();
-        const LIMIT: u64 = 16 * 1024 * 1024;
-        let reader = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
-            Ok::<_, io::Error>(bytes)
-        });
-        let start = Instant::now();
-        let status = loop {
-            if c.cancelled() || (listing && start.elapsed() > Duration::from_secs(45)) {
-                let _ = proc.kill();
-                let _ = proc.wait();
-                let _ = reader.join();
-                c.check()?;
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "Network request timed out",
-                ));
-            }
-            if let Some(status) = proc.try_wait()? {
-                break status;
-            }
-            thread::sleep(Duration::from_millis(60));
-        };
-        let output = reader
-            .join()
-            .map_err(|_| io::Error::other("Network reader failed"))??;
-        if output.len() > LIMIT as usize {
-            return Err(invalid("Directory listing too large"));
+}
+
+fn execute(mut cmd: Command, c: &Control, listing: bool, failure: &str) -> io::Result<Vec<u8>> {
+    c.check()?;
+    let mut proc = cmd.spawn()?;
+    let stdout = proc.stdout.take().unwrap();
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    let reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        Ok::<_, io::Error>(bytes)
+    });
+    let start = Instant::now();
+    let status = loop {
+        if c.cancelled() || (listing && start.elapsed() > Duration::from_secs(45)) {
+            let _ = proc.kill();
+            let _ = proc.wait();
+            let _ = reader.join();
+            c.check()?;
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Network request timed out",
+            ));
         }
-        if !status.success() {
-            let hint = match self.protocol {
-                Protocol::Sftp => "Check server, login, path and trusted SSH host key.",
-                Protocol::Ftps => "Check login, path, TLS certificate and explicit FTPS support.",
-                _ => "Check server, login, path and permissions.",
-            };
-            return Err(io::Error::other(format!(
-                "{} failed. {hint}",
-                self.protocol.label()
-            )));
+        if let Some(status) = proc.try_wait()? {
+            break status;
         }
-        Ok(output)
+        thread::sleep(Duration::from_millis(60));
+    };
+    let output = reader
+        .join()
+        .map_err(|_| io::Error::other("Network reader failed"))??;
+    if output.len() > LIMIT as usize {
+        return Err(invalid("Directory listing too large"));
     }
+    if !status.success() {
+        return Err(io::Error::other(failure.to_owned()));
+    }
+    Ok(output)
+}
+
+impl Remote {
+    pub fn cloud(account: Account) -> Self {
+        Self(Connection::Cloud(account))
+    }
+
+    fn command(&self) -> Command {
+        match &self.0 {
+            Connection::Server(server) => server.command(),
+            Connection::Cloud(account) => account.command(),
+        }
+    }
+
+    fn target(&self, path: &str) -> io::Result<String> {
+        let name = match &self.0 {
+            Connection::Server(_) => "filepika",
+            Connection::Cloud(account) => account.name(),
+        };
+        Ok(format!("{name}:{}", directory(path)?))
+    }
+
+    fn run(&self, cmd: Command, c: &Control, listing: bool) -> io::Result<Vec<u8>> {
+        let failure = match &self.0 {
+            Connection::Server(server) => {
+                let hint = match server.protocol {
+                    Protocol::Sftp => "Check server, login, path and trusted SSH host key.",
+                    Protocol::Ftps => {
+                        "Check login, path, TLS certificate and explicit FTPS support."
+                    }
+                    _ => "Check server, login, path and permissions.",
+                };
+                format!("{} failed. {hint}", server.protocol.label())
+            }
+            Connection::Cloud(account) => format!(
+                "{} failed. Check rclone authorization, folder or bucket and permissions.",
+                account.provider().label()
+            ),
+        };
+        execute(cmd, c, listing, &failure)
+    }
+
+    pub fn bucket_root(&self, path: &str) -> bool {
+        matches!(&self.0,Connection::Cloud(account) if account.provider()==Provider::S3 && path.trim_matches('/').is_empty())
+    }
+
     pub fn list(&self, path: &str, c: &Control) -> io::Result<Vec<Item>> {
         let mut cmd = self.command();
         cmd.arg("lsjson")
             .arg("--no-modtime")
             .arg("--no-mimetype")
-            .arg(format!("filepika:{}", directory(path)?));
+            .arg(self.target(path)?);
         let data = self.run(cmd, c, true)?;
         let mut items: Vec<Item> =
             serde_json::from_slice(&data).map_err(|_| invalid("Invalid directory listing"))?;
@@ -338,7 +391,7 @@ impl Remote {
                 fs::create_dir(&output)?;
             }
             let mut cmd = self.copy_command(item.is_dir);
-            cmd.arg(format!("filepika:{source}")).arg(&output);
+            cmd.arg(self.target(&source)?).arg(&output);
             self.run(cmd, c, false)?;
             let meta = metadata(&output)?;
             if meta.is_dir() != item.is_dir
@@ -359,6 +412,9 @@ impl Remote {
 
     pub fn upload(&self, path: &str, sources: &[PathBuf], c: &Control) -> io::Result<Vec<Item>> {
         c.check()?;
+        if self.bucket_root(path) {
+            return Err(invalid("Open an S3 bucket before uploading"));
+        }
         if sources.is_empty() {
             return Err(invalid("Select local files or folders"));
         }
@@ -392,11 +448,11 @@ impl Remote {
             // A copy of an empty root has no children to create its destination.
             if item.is_dir {
                 let mut mkdir = self.command();
-                mkdir.arg("mkdir").arg(format!("filepika:{dest}"));
+                mkdir.arg("mkdir").arg(self.target(&dest)?);
                 self.run(mkdir, c, false)?;
             }
             let mut cmd = self.copy_command(item.is_dir);
-            cmd.arg(source).arg(format!("filepika:{dest}"));
+            cmd.arg(source).arg(self.target(&dest)?);
             self.run(cmd, c, false).map_err(|e| {
                 io::Error::new(e.kind(), format!("{i} completed. {}: {e}", item.name))
             })?;
@@ -470,7 +526,7 @@ mod tests {
     #[test]
     fn backend_configuration() {
         for protocol in [Protocol::Ftps, Protocol::Smb] {
-            let remote = Remote {
+            let remote = Remote(Connection::Server(Server {
                 protocol,
                 exe: std::env::current_exe().unwrap(),
                 host: "example.invalid".into(),
@@ -483,7 +539,7 @@ mod tests {
                 password: Zeroizing::new("secret-placeholder".into()),
                 known_hosts: None,
                 port: protocol.port(),
-            };
+            }));
             let cmd = remote.command();
             let env = cmd
                 .get_envs()

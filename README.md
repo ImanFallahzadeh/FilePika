@@ -86,9 +86,28 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
 
+## Cloud storage
+
+Open **Network & Cloud → Cloud**, press **Ctrl+Shift+K** (**Cmd+Shift+K** on macOS), or search for **Cloud storage** in Commands. For uploads, select local items before opening the panel. Downloads go to the active local folder.
+
+1. Install [rclone](https://rclone.org/downloads/) on PATH and restart FilePika. Both Standard and Media use this optional dependency. The integration was tested with rclone 1.76.1.
+2. Click **Set up accounts** or run `rclone config` in a terminal. Choose a new remote, give it a descriptive name such as `Work Drive`, then choose a backend below. Finish authorization in rclone and save the profile.
+3. Click **Refresh profiles**, select a provider, optionally enter a starting path, then click the profile to connect. Enter connects when exactly one matching profile is available.
+
+| Provider | Backend | Starting path |
+| --- | --- | --- |
+| [Google Drive](https://rclone.org/drive/) | `drive` | Optional folder relative to the configured root |
+| [OneDrive](https://rclone.org/onedrive/) | `onedrive` | Optional folder in the configured drive |
+| [Dropbox](https://rclone.org/dropbox/) | `dropbox` | Optional folder in the configured account |
+| [Amazon S3 and compatible storage](https://rclone.org/s3/) | `s3` | Use `bucket/prefix` for direct access or leave blank to list buckets. Open a bucket before uploading. |
+
+Use **Open folder**, **Up**, **Refresh** or F5, and select files or folders for **Download** or **Upload**. Esc cancels a running request. Check for partial uploads after cancellation. Empty folders may not persist on object storage. The local F10 queue and its bandwidth controls do not apply to these transfers.
+
+FilePika lists supported profiles from the default rclone configuration. Environment-only remotes, single-letter names and configurations requiring an interactive password are unsupported. **Disconnect** closes the current view. Manage or remove profiles through `rclone config`.
+
 ## Network drives and servers
 
-Open **Network** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), or search for **Network** in the command palette.
+Open **Network & Cloud** in the sidebar, press **Ctrl+K** (**Cmd+K** on macOS), or search for **Network** in the command palette.
 
 **Drives** opens a folder in a regular tab using your operating system's credentials. Choose a mapped Windows drive, a macOS volume or a detected Linux network mount. You can also paste an absolute path such as `\\server\share` on Windows or `/mnt/team` on Linux. Mount or authenticate the share in the OS first if needed. No extra software is required for this mode.
 
@@ -110,7 +129,7 @@ Each selected folder keeps its name, subfolders, empty directories and hidden fi
 
 FilePika checks for name conflicts before transferring and does not merge existing folders. Downloads are staged together before the final moves, which can partially complete if the filesystem changes. Interrupted uploads may leave completed or partial items on the server. Refresh before retrying. Remote transfers have no Undo.
 
-Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP and SFTP on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
+Developers can run `python scripts/test_network.py` with rclone and ssh-keygen installed to exercise FTP, SFTP and S3 on loopback. Set `FILEPIKA_TEST_EXE` to an absolute rclone executable path if needed. The test creates temporary files and its own SSH host key.
 
 ## Command palette and terminal
 
@@ -427,6 +446,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Choose a folder | <kbd>Ctrl</kbd> + <kbd>O</kbd> |
 | Settings | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 | Command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
+| Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
