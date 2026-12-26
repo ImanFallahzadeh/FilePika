@@ -86,6 +86,18 @@ Build on the target OS from the repository root with `cargo build --release --lo
 
 **Linux** — Run `sh packaging/package.sh linux` as your regular user, then launch FilePika from the applications menu. This installs or updates `~/.local/bin/filepika`, a desktop entry and eight icon sizes under `$XDG_DATA_HOME` (default `~/.local/share`). The desktop ID matches the Wayland app ID and X11 window class.
 
+## Git and developer tools
+
+Press **Ctrl+Shift+B** (**Cmd+Shift+B** on macOS) inside a working tree. Check the repository path and select **Load repository** only for projects you trust. Git can execute repository-configured hooks, filters and helpers. The panel uses the complete repository, even when opened from a subfolder.
+
+- **Changes** shows staged, modified, untracked and ignored paths. Stage or unstage an individual file, compare changes side by side, or add an untracked path to the root `.gitignore`. Type a message to commit the staged changes. Use **Identity** to set a repository-local name and email.
+- **Branches** switches local branches or creates one from HEAD. **History** shows a graph of up to 100 commits. **Stashes** lets you apply or drop a stash. Stash includes untracked files.
+- **Push** uses Git's configured destination. **Pull** is fast-forward only. Use the integrated terminal for initial upstream configuration, authentication requiring a prompt and conflict resolution.
+- **Refresh** or F5 in the panel reloads the repository and updates file badges in both panes. Badges are a snapshot. Diff previews are limited to 10,000 lines and Git output to 4 MiB per command.
+- **Commands** offers **Open in VS Code**, **Open in Cursor** and **Open in Zed** for a single selected path or the current folder. Editors must be installed separately.
+
+Standard and Media release builds include Git 2.56.1 from [Dugite Native](https://github.com/desktop/dugite-native/releases/tag/v2.56.1-1). **Ctrl+J** opens the integrated terminal with bundled Git on its PATH. This does not install Git system-wide. See [Git COPYING](packaging/Git-COPYING) and [Dugite license](packaging/Dugite-LICENSE.md). To build with bundled Git, set `FILEPIKA_GIT_DIR` to the directory containing the original target-specific Dugite tar.gz archive. The build verifies its SHA-256. Without this setting, development builds use Git on PATH. Run a bundled build with `--check-git` for an offline test.
+
 ## Cloud storage
 
 Open **Network & Cloud → Cloud**, press **Ctrl+Shift+K** (**Cmd+Shift+K** on macOS), or search for **Cloud storage** in Commands. For uploads, select local items before opening the panel. Downloads go to the active local folder.

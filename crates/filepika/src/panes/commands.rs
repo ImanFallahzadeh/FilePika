@@ -8,6 +8,7 @@ mod bulk;
 mod compare;
 mod conflict;
 mod console;
+mod developer;
 mod encryption;
 mod instant;
 mod network;
@@ -37,6 +38,8 @@ use theme::Palette;
 
 #[derive(Default)]
 pub(super) struct Operations {
+    git_tool: crate::git::Tool,
+    developer: Option<developer::Panel>,
     quick: Option<quick::Look>,
     encryption: Option<encryption::Dialog>,
     plugins: Option<plugins::Dialog>,
@@ -222,6 +225,10 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.ops.developer.is_some() {
+            self.developer_key(e, cx);
+            return;
+        }
         if self.layouts.is_some() {
             self.layout_keys(e, cx);
             return;
@@ -356,6 +363,13 @@ impl Workspace {
             return;
         }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.modifiers.shift && k.key == "b" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.open_developer(cx);
+                }
+                return;
+            }
             if k.modifiers.shift && k.key == "f" {
                 cx.stop_propagation();
                 if !e.is_held {
@@ -1476,6 +1490,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(panel) = &self.ops.developer {
+            return Some(panel.card(t, cx));
         }
         if let Some(manager) = &self.layouts {
             return Some(self.layout_card(manager, t, cx));

@@ -2,6 +2,8 @@ use super::*;
 
 #[derive(Clone, Copy)]
 enum PaletteAction {
+    Developer,
+    Editor(usize),
     Terminal(bool),
     Console,
     Queue,
@@ -85,6 +87,10 @@ impl Workspace {
             })
         };
         if writable {
+            add("Git · Developer tools", "Ctrl+Shift+B", Developer);
+            add("Open in VS Code", "", Editor(0));
+            add("Open in Cursor", "", Editor(1));
+            add("Open in Zed", "", Editor(2));
             add("Integrated terminal", "Ctrl+J", Console);
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
@@ -195,6 +201,8 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Developer => self.open_developer(cx),
+            Editor(index) => self.open_editor(index, cx),
             Plugins => self.open_plugins(cx),
             Encryption => self.open_encryption(cx),
             Activity => self.open_activity(cx),
