@@ -7,6 +7,7 @@ use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
 mod drives;
+mod git;
 mod library;
 mod media_tools;
 mod rclone;
@@ -48,6 +49,7 @@ use tabs::Tab;
 mod preview;
 mod view;
 struct Browser {
+    git_badges: std::collections::HashMap<PathBuf, &'static str>,
     split: bool,
     media: preview::Cache,
     focus: FocusHandle,
@@ -91,6 +93,7 @@ impl Browser {
         .filter_map(|(n, p)| Some((n, p?)))
         .collect();
         let mut app = Self {
+            git_badges: Default::default(),
             split: false,
             media: Default::default(),
             focus,
@@ -478,6 +481,14 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    #[cfg(bundled_git)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-git")) {
+        if let Err(error) = git::check() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(bundled_rclone)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-rclone")) {
         if let Err(error) = rclone::check() {

@@ -27,7 +27,7 @@ enum Event {
     End(String),
 }
 
-fn shell(dir: &Path) -> Result<CommandBuilder, String> {
+fn shell(dir: &Path, git: &crate::git::Tool) -> Result<CommandBuilder, String> {
     #[cfg(windows)]
     let mut cmd = {
         let windows = std::env::var_os("SystemRoot")
@@ -49,6 +49,9 @@ fn shell(dir: &Path) -> Result<CommandBuilder, String> {
         cmd.arg("-i");
         cmd
     };
+    for (key, value) in git.environment().map_err(|e| e.to_string())? {
+        cmd.env(key, value);
+    }
     cmd.cwd(dir);
     cmd.env("TERM", "xterm-256color");
     Ok(cmd)
@@ -57,6 +60,7 @@ fn shell(dir: &Path) -> Result<CommandBuilder, String> {
 // Keep blocking terminal I/O and child shutdown off the UI executor.
 fn run(
     dir: &Path,
+    git: crate::git::Tool,
     input: mpsc::Receiver<Vec<u8>>,
     output: async_channel::Sender<Event>,
 ) -> Result<String, String> {
@@ -78,7 +82,7 @@ fn run(
     writer.write_all(b"\x1b[1;1R").map_err(|e| e.to_string())?;
     let mut child = pair
         .slave
-        .spawn_command(shell(dir)?)
+        .spawn_command(shell(dir, &git)?)
         .map_err(|e| e.to_string())?;
     drop(pair.slave);
     let pump = thread::spawn(move || {
@@ -275,9 +279,10 @@ impl Workspace {
             status: String::new(),
         });
         cx.notify();
+        let git = self.ops.git_tool.clone();
         thread::spawn(move || {
             let status =
-                run(&dir, rx, tx.clone()).unwrap_or_else(|e| format!("Terminal stopped: {e}"));
+                run(&dir, git, rx, tx.clone()).unwrap_or_else(|e| format!("Terminal stopped: {e}"));
             let _ = tx.send_blocking(Event::End(status));
         });
         cx.spawn(async move |this, cx| {
@@ -509,7 +514,7 @@ mod tests {
         let (tx, output) = async_channel::unbounded();
         let (finish, done) = mpsc::channel();
         thread::spawn(move || {
-            let _ = finish.send(run(&dir, rx, tx));
+            let _ = finish.send(run(&dir, Default::default(), rx, tx));
         });
         let command = if cfg!(windows) {
             "Get-Content -LiteralPath marker.txt\rexit 0\r"

@@ -931,6 +931,21 @@ impl Browser {
                                     .bg(rgb(tag.color))
                             }),
                     )
+                    .when_some(self.git_badges.get(&item.path).copied(), |el, label| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .flex_shrink_0()
+                                .text_color(rgb(match label {
+                                    "Staged" => t.mint,
+                                    "Conflict" | "Deleted" => t.error,
+                                    "Ignored" => t.muted,
+                                    "New" => t.blue,
+                                    _ => t.accent,
+                                }))
+                                .child(label),
+                        )
+                    })
                     .child(div().truncate().child(item.name.clone())),
             );
         if self.current().recursive

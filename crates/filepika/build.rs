@@ -46,7 +46,50 @@ fn bundle_rclone() {
     println!("cargo:rustc-cfg=bundled_rclone");
 }
 
+fn bundle_git() {
+    println!("cargo:rustc-check-cfg=cfg(bundled_git)");
+    println!("cargo:rerun-if-env-changed=FILEPIKA_GIT_DIR");
+    let Some(dir) = std::env::var_os("FILEPIKA_GIT_DIR") else {
+        return;
+    };
+    let (platform, hash) = match std::env::var("TARGET").unwrap().as_str() {
+        "x86_64-pc-windows-msvc" => (
+            "windows-x64",
+            "1f5d4b9bea63233fdf76edd66b5b9555da12e5ca6769fc5bed2937a7d9bd4725",
+        ),
+        "x86_64-unknown-linux-gnu" => (
+            "ubuntu-x64",
+            "ec5d29407d0cf0a0cbd00bbd89b79a91a8213c03581893fcc5e3709387c9ca19",
+        ),
+        "x86_64-apple-darwin" => (
+            "macOS-x64",
+            "4522e2bdcc52c8f205f5fe561d337a24fa0a16d190ac47eb85fcc09a5fdb9da4",
+        ),
+        "aarch64-apple-darwin" => (
+            "macOS-arm64",
+            "50d3cc0c2370304a137f52083912607b458fd05b2e1fed323379a8d264b5582a",
+        ),
+        other => panic!("Unsupported Git target {other}"),
+    };
+    let file = std::path::absolute(dir)
+        .unwrap()
+        .join(format!("dugite-native-v2.56.1-43cd244-{platform}.tar.gz"));
+    println!("cargo:rerun-if-changed={}", file.display());
+    let data = std::fs::read(&file).expect("read pinned Git archive");
+    assert_eq!(
+        Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        hash,
+        "Unexpected Git archive"
+    );
+    println!("cargo:rustc-env=FILEPIKA_GIT_ARCHIVE={}", file.display());
+    println!("cargo:rustc-cfg=bundled_git");
+}
+
 fn main() {
+    bundle_git();
     bundle_rclone();
     println!("cargo:rustc-check-cfg=cfg(bundled_media)");
     println!("cargo:rerun-if-env-changed=FILEPIKA_MEDIA_DIR");
