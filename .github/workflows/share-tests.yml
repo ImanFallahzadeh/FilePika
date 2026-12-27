@@ -5,6 +5,7 @@ on:
       - "crates/filepika/src/share.rs"
       - "crates/filepika/src/share/**"
       - "crates/filepika/src/panes/commands/sharing.rs"
+      - "crates/filepika/src/view.rs"
       - ".github/workflows/share-tests.yml"
 permissions:
   contents: read
@@ -26,4 +27,4 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
       - name: Test sharing, QR decoding and local HTTPS transfers
-        run: cargo test --locked -p filepika share
+        run: cargo test --locked -p filepika -- share recent_records_only_success_and_can_be_cleared
