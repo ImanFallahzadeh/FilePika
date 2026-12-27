@@ -28,6 +28,13 @@ ureq = "3"
 semver = "1"
 sha2 = "0.11"
 ring = "0.17.14"
+qrcode = { version = "0.14", default-features = false }
+if-addrs = "0.14"
+mdns-sd = { version = "0.17", default-features = false }
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+httparse = "1"
+base64 = "0.22"
 renamore = "0.3.2"
 hayro = "0.10.0"
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
@@ -37,6 +44,7 @@ rodio = { version = "0.21", default-features = false, features = ["playback", "s
 sha2 = "0.11"
 
 [dev-dependencies]
+quircs = "0.10"
 gpui = { version = "0.3", features = ["test-support"] }
 
 [target.'cfg(unix)'.dependencies]

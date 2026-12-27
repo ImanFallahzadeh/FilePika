@@ -55,7 +55,7 @@ pub fn rename_target(source: &Path, name: &str) -> io::Result<PathBuf> {
     )
 }
 
-fn child(parent: &Path, name: &str) -> io::Result<PathBuf> {
+pub fn child(parent: &Path, name: &str) -> io::Result<PathBuf> {
     if name.trim().is_empty()
         || matches!(name, "." | "..")
         || name.contains(['/', '\\', '\0'])
