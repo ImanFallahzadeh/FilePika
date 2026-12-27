@@ -172,9 +172,9 @@ Press **Ctrl + backtick** to open an external terminal in the active pane's fold
 
 ## Updates
 
-Official desktop builds check the public FilePika GitHub release feed at startup. Disable this under **Settings → Updates → Check on startup**. Use **Check now** or **Check for updates** in the command palette at any time. Development builds support manual checks only.
+Official standalone builds check GitHub for newer stable releases at startup and every six hours while open. In **Settings → Updates**, choose whether to check automatically. **Install signed updates automatically** is off by default. Turn it on to download and install verified updates in the background on a scheduled check. Turning checks off also suspends automatic installation. Microsoft Store packages use Store updates. Development builds support manual checks only.
 
-When an update is available, click **Download and install**. The app selects the current OS and CPU architecture, verifies the package size and SHA-256 digest against GitHub's release metadata, and stages the update beside the installed application. It needs write access to that directory. If installation fails, use **GitHub Releases** for a manual download.
+To update manually, use **Check now** or **Check for updates** in the command palette, then **Download and install**. FilePika checks the [Ed25519 signature](CODE_SIGNING.md#desktop-update-signatures) on the release manifest before offering an update. It matches your OS, CPU and Standard or Media edition, then checks the downloaded size and SHA-256 against the signed entry before unpacking. Missing signatures and mismatches stop the update. Staging requires write access beside the installed application.
 
 Keep FilePika open until installation finishes. Close and reopen it when convenient. The previous executable or macOS app bundle stays beside the new one with a versioned `.bak` suffix. You can remove that backup after confirming the new version works. Linux updates replace the executable only.
 
