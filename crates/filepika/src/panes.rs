@@ -53,8 +53,8 @@ impl Workspace {
         };
         workspace.add_pane(path, window, cx);
         workspace.setup_background(window, cx);
-        if crate::updater::official() && !cx.global::<Settings>().disable_updates {
-            workspace.check_updates(cx);
+        if crate::updater::official() {
+            workspace.schedule_updates(cx);
         }
         workspace
     }
