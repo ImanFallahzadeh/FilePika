@@ -27,6 +27,7 @@ vt100 = "0.16"
 ureq = "3"
 semver = "1"
 sha2 = "0.11"
+ring = "0.17.14"
 renamore = "0.3.2"
 hayro = "0.10.0"
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }

@@ -1,3 +1,4 @@
 packaging/*.sh text eol=lf
+packaging/*.der binary
 packaging/**/*.plist text eol=lf
 packaging/**/*.desktop text eol=lf

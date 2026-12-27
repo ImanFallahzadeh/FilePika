@@ -1,4 +1,5 @@
 use renamore::rename_exclusive;
+use ring::signature::{ED25519, UnparsedPublicKey};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -13,6 +14,9 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES: &str = "https://github.com/ImanFallahzadeh/FilePika/releases/latest";
 const API: &str = "https://api.github.com/repos/ImanFallahzadeh/FilePika/releases/latest";
 const MAX_SIZE: u64 = 256 * 1024 * 1024;
+const MAX_MANIFEST: u64 = 64 * 1024;
+const PUBLIC_KEY: &[u8; 44] = include_bytes!("../../../packaging/update-public.der");
+const DOWNLOADS: &str = "https://github.com/ImanFallahzadeh/FilePika/releases/download";
 
 // The same executable ships standalone and inside MSIX. Package deployment
 // owns updates whenever Windows has assigned the process a package identity.
@@ -75,6 +79,7 @@ fn updates_keep_the_download_edition() {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct Release {
     tag_name: String,
     draft: bool,
@@ -83,6 +88,7 @@ struct Release {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct Asset {
     name: String,
     size: u64,
@@ -132,6 +138,38 @@ fn select(release: Release, current: &str, asset: &str) -> io::Result<Option<Upd
     }))
 }
 
+// Only the pinned key can authorize a version, file name, length and digest.
+// GitHub metadata is used for discovery and must agree with the signed record.
+fn authenticate(
+    candidate: Update,
+    asset: &str,
+    manifest: &[u8],
+    signature: &[u8],
+    key: &[u8],
+    current: &str,
+) -> io::Result<Update> {
+    let invalid =
+        || io::Error::other("Invalid update signature or release metadata. Nothing installed.");
+    if manifest.len() as u64 > MAX_MANIFEST || signature.len() != 64 {
+        return Err(invalid());
+    }
+    UnparsedPublicKey::new(&ED25519, key)
+        .verify(manifest, signature)
+        .map_err(|_| invalid())?;
+    let release: Release = serde_json::from_slice(manifest)?;
+    if release.assets.iter().filter(|a| a.name == asset).count() != 1 {
+        return Err(invalid());
+    }
+    let signed = select(release, current, asset)?.ok_or_else(invalid)?;
+    if signed.version != candidate.version
+        || signed.size != candidate.size
+        || signed.digest != candidate.digest
+    {
+        return Err(invalid());
+    }
+    Ok(signed)
+}
+
 fn fetch(url: &str, seconds: u64) -> io::Result<impl Read> {
     let config = ureq::Agent::config_builder()
         .https_only(true)
@@ -159,17 +197,39 @@ pub fn check() -> io::Result<Option<Update>> {
     }
     let asset = platform()?;
     let release = serde_json::from_reader(fetch(API, 15)?.take(2 * 1024 * 1024))?;
-    select(release, CURRENT, asset)
+    check_release(release, CURRENT, asset)
+}
+
+fn check_release(release: Release, current: &str, asset: &str) -> io::Result<Option<Update>> {
+    let Some(update) = select(release, current, asset)? else {
+        return Ok(None);
+    };
+    let url = format!("{DOWNLOADS}/v{}/FilePika-update.json", update.version);
+    let mut manifest = Vec::new();
+    let mut signature = Vec::new();
+    fetch(&url, 15)?
+        .take(MAX_MANIFEST + 1)
+        .read_to_end(&mut manifest)?;
+    fetch(&format!("{url}.sig"), 15)?
+        .take(65)
+        .read_to_end(&mut signature)?;
+    // Ed25519 SubjectPublicKeyInfo has a fixed 12-byte DER prefix.
+    authenticate(
+        update,
+        asset,
+        &manifest,
+        &signature,
+        &PUBLIC_KEY[12..],
+        current,
+    )
+    .map(Some)
 }
 
 impl Update {
     fn download(&self, dir: &Path) -> io::Result<PathBuf> {
         let name = platform()?;
         // Construct the URL locally. Never execute a URL provided by release notes.
-        let url = format!(
-            "https://github.com/ImanFallahzadeh/FilePika/releases/download/v{}/{name}",
-            self.version
-        );
+        let url = format!("{DOWNLOADS}/v{}/{name}", self.version);
         let file = dir.join(name);
         self.verify_into(fetch(&url, 180)?, fs::File::create_new(&file)?)?;
         Ok(file)
@@ -284,9 +344,13 @@ pub fn stage(update: &Update) -> io::Result<Staged> {
             "Previous backup exists. Move it before updating.",
         ));
     }
-    let dir = tempfile::Builder::new()
-        .prefix(".filepika-update-")
-        .tempdir_in(parent)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let dir = builder.prefix(".filepika-update-").tempdir_in(parent)?;
     let incoming = update.download(dir.path())?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let incoming = unpack(incoming, dir.path())?;
@@ -352,6 +416,91 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    #[test]
+    fn requires_a_trusted_signature_and_matching_metadata() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let public = key.public_key().as_ref();
+        let candidate = select(release("v1.0.0"), "0.2.0", "file").unwrap().unwrap();
+        let verify = |data: &[u8], sig: &[u8], pk: &[u8]| {
+            authenticate(candidate.clone(), "file", data, sig, pk, "0.2.0")
+        };
+        let data = serde_json::to_vec(&release("v1.0.0")).unwrap();
+        let sig = key.sign(&data);
+        verify(&data, sig.as_ref(), public).unwrap();
+        assert!(verify(&data, sig.as_ref(), &PUBLIC_KEY[12..]).is_err());
+        assert!(verify(&data, &[], public).is_err());
+        assert!(verify(&data, &[0; 64], public).is_err());
+        let mut tampered = data.clone();
+        tampered.push(b' ');
+        assert!(verify(&tampered, sig.as_ref(), public).is_err());
+        for change in 0..6 {
+            let mut r = release("v1.0.0");
+            match change {
+                0 => r.tag_name = "v0.9.0".into(),
+                1 => r.assets[0].name = "file-Media".into(),
+                2 => r.assets[0].size += 1,
+                3 => r.assets[0].digest = Some(format!("sha256:{}", "00".repeat(32))),
+                4 => r.assets.extend(release("v1.0.0").assets),
+                _ => r.tag_name = "v0.1.0".into(),
+            }
+            let bytes = serde_json::to_vec(&r).unwrap();
+            assert!(verify(&bytes, key.sign(&bytes).as_ref(), public).is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "Requires Node.js for the release signer"]
+    fn release_signer_matches_desktop_verifier() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(
+            root.join("sign-update.mjs"),
+            include_bytes!("../../../packaging/sign-update.mjs"),
+        )
+        .unwrap();
+        let mut assets = vec![];
+        for (os, arch) in [
+            ("windows", "x86_64"),
+            ("macos", "x86_64"),
+            ("macos", "aarch64"),
+            ("linux", "x86_64"),
+        ] {
+            for media in [false, true] {
+                let name = asset_for(os, arch, media).unwrap();
+                fs::write(root.join(name), b"abc").unwrap();
+                if os == "windows" {
+                    fs::write(root.join(name.replace(".exe", "-Setup.exe")), b"abc").unwrap();
+                }
+                assets.push(name);
+            }
+        }
+        let status = std::process::Command::new("node").current_dir(root)
+            .args(["--input-type=module", "-e", r#"
+                import { generateKeyPairSync } from 'node:crypto';
+                import { writeFileSync } from 'node:fs';
+                const {privateKey,publicKey} = generateKeyPairSync('ed25519');
+                writeFileSync('update-public.der', publicKey.export({type:'spki',format:'der'}));
+                process.env.FILEPIKA_UPDATE_KEY = privateKey.export({type:'pkcs8',format:'pem'}).trim();
+                process.argv = ['node','sign-update.mjs','.','v1.0.0'];
+                await import('./sign-update.mjs');
+            "#]).status().unwrap();
+        assert!(status.success());
+        let data = fs::read(root.join("FilePika-update.json")).unwrap();
+        let signature = fs::read(root.join("FilePika-update.json.sig")).unwrap();
+        let key = fs::read(root.join("update-public.der")).unwrap();
+        for name in assets {
+            let mut r = release("v1.0.0");
+            r.assets[0].name = name.into();
+            let candidate = select(r, "0.2.0", name).unwrap().unwrap();
+            let verified =
+                authenticate(candidate, name, &data, &signature, &key[12..], "0.2.0").unwrap();
+            verified
+                .verify_into(fs::File::open(root.join(name)).unwrap(), io::sink())
+                .unwrap();
+        }
     }
 
     #[test]
@@ -446,7 +595,9 @@ mod tests {
     #[ignore = "Downloads the current public release without installing it"]
     fn verify_live_release() {
         let r = serde_json::from_reader(fetch(API, 30).unwrap().take(2 * 1024 * 1024)).unwrap();
-        let update = select(r, "0.0.0", platform().unwrap()).unwrap().unwrap();
+        let update = check_release(r, "0.0.0", platform().unwrap())
+            .unwrap()
+            .unwrap();
         let dir = tempfile::tempdir().unwrap();
         let file = update.download(dir.path()).unwrap();
         #[cfg(any(target_os = "linux", target_os = "macos"))]

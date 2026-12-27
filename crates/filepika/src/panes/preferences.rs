@@ -169,10 +169,20 @@ impl Workspace {
                 ));
         } else if panel.page == "updates" {
             choices!(
-                "Check on startup",
+                "Check at startup and every 6 hours",
                 disable_updates,
                 [("updates-on", "On", false), ("updates-off", "Off", true)]
             );
+            if !prefs.disable_updates {
+                choices!(
+                    "Install signed updates automatically",
+                    auto_install_updates,
+                    [
+                        ("auto-install-on", "On", true),
+                        ("auto-install-off", "Off", false)
+                    ]
+                );
+            }
             body = body.child(self.update_controls(t, cx));
         } else if panel.page == "browsing" {
             choices!(
@@ -288,7 +298,7 @@ impl Workspace {
             } else if panel.page == "updates" && updater::packaged() {
                 "This installation does not check GitHub for updates."
             } else if panel.page == "updates" {
-                "Updates come from GitHub Releases. Installation keeps a versioned backup."
+                "Ed25519 signature required. Updates keep a backup and apply on next launch."
             } else if panel.page == "browsing" {
                 "Restore saves folder paths locally. Start in applies when no session is available."
             } else {
@@ -391,6 +401,30 @@ impl Updates {
 }
 
 impl Workspace {
+    pub(super) fn schedule_updates(&mut self, cx: &mut Context<Self>) {
+        if !cx.global::<Settings>().disable_updates {
+            self.start_update_check(true, cx);
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(6 * 3600))
+                    .await;
+                if this
+                    .update(cx, |s, cx| {
+                        if !cx.global::<Settings>().disable_updates {
+                            s.start_update_check(true, cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn open_updates(&mut self, cx: &mut Context<Self>) {
         self.preferences = Some(Panel {
             page: "updates",
@@ -406,6 +440,10 @@ impl Workspace {
     }
 
     pub(super) fn check_updates(&mut self, cx: &mut Context<Self>) {
+        self.start_update_check(false, cx);
+    }
+
+    fn start_update_check(&mut self, automatic: bool, cx: &mut Context<Self>) {
         if updater::packaged() {
             return;
         }
@@ -425,6 +463,12 @@ impl Workspace {
                     Ok(None) => Updates::Current,
                     Err(e) => Updates::Error(format!("Check failed. {e}")),
                 };
+                if automatic
+                    && auto_install(cx.global::<Settings>())
+                    && matches!(s.updates, Updates::Available(_))
+                {
+                    s.install_update(true, cx);
+                }
                 cx.notify();
             });
         })
@@ -432,17 +476,23 @@ impl Workspace {
         cx.notify();
     }
 
-    fn install_update(&mut self, cx: &mut Context<Self>) {
+    fn install_update(&mut self, automatic: bool, cx: &mut Context<Self>) {
         let Updates::Available(update) = &self.updates else {
             return;
         };
         let update = update.clone();
         let version = update.version.to_string();
         self.updates = Updates::Installing;
-        let task = cx.background_spawn(async move { updater::stage(&update) });
+        let download = update.clone();
+        let task = cx.background_spawn(async move { updater::stage(&download) });
         cx.spawn(async move |this, cx| {
             let staged = task.await;
             let _ = this.update(cx, |s, cx| {
+                if automatic && !auto_install(cx.global::<Settings>()) {
+                    s.updates = Updates::Available(update);
+                    cx.notify();
+                    return;
+                }
                 s.updates = match staged.and_then(|package| package.install()) {
                     Ok(()) => Updates::Installed(version),
                     Err(e) => Updates::Error(format!("Update failed. {e}")),
@@ -461,7 +511,7 @@ impl Workspace {
             Updates::Checking => "Checking GitHub…".into(),
             Updates::Current => "FilePika is up to date.".into(),
             Updates::Available(update) => format!(
-                "v{} available · {}",
+                "v{} available · {} · Signature verified",
                 update.version,
                 view::bytes(update.size)
             ),
@@ -477,7 +527,7 @@ impl Workspace {
             actions = actions.child(
                 chip("install-update", true, t)
                     .child("Download and install")
-                    .on_click(cx.listener(|s, _, _, cx| s.install_update(cx))),
+                    .on_click(cx.listener(|s, _, _, cx| s.install_update(false, cx))),
             );
         } else if !matches!(
             self.updates,
@@ -534,6 +584,10 @@ impl Workspace {
     }
 }
 
+fn auto_install(settings: &Settings) -> bool {
+    settings.auto_install_updates && !settings.disable_updates
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Accent, Library, Settings, Theme, Workspace};
@@ -568,7 +622,18 @@ mod tests {
         click(cx, "updates");
         assert!(cx.debug_bounds("check-updates").is_some());
         assert!(cx.debug_bounds("release-page").is_some());
+        ws.read_with(cx, |_, cx| {
+            assert!(!super::auto_install(cx.global::<Settings>()))
+        });
+        click(cx, "auto-install-on");
+        ws.read_with(cx, |_, cx| {
+            assert!(super::auto_install(cx.global::<Settings>()))
+        });
         click(cx, "updates-off");
+        ws.read_with(cx, |_, cx| {
+            assert!(!super::auto_install(cx.global::<Settings>()))
+        });
+        assert!(cx.debug_bounds("auto-install-on").is_none());
         ws.read_with(cx, |_, cx| assert!(cx.global::<Settings>().disable_updates));
         click(cx, "updates-on");
         ws.read_with(cx, |_, cx| {

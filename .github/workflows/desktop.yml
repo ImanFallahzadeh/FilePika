@@ -280,17 +280,26 @@ jobs:
 
   publish:
     name: Publish downloads
+    environment: filepika-update-signing
     needs: [version, package]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: FilePika-*
           merge-multiple: true
           path: dist
+      - name: Sign and verify the update manifest
+        env:
+          FILEPIKA_UPDATE_KEY: ${{ secrets.FILEPIKA_UPDATE_KEY }}
+          TAG: v${{ needs.version.outputs.number }}
+        run: node packaging/sign-update.mjs dist "$TAG"
       - name: Verify downloads and publish GitHub Release
         working-directory: dist
         env:
@@ -304,7 +313,8 @@ jobs:
                  FilePika-Windows-x64-Media.exe FilePika-Windows-x64-Media-Setup.exe FilePika-Linux-x64-Media.tar.gz
                  FilePika-macOS-Apple-Silicon-Media.zip FilePika-macOS-Intel-Media.zip
                  Git-COPYING Dugite-LICENSE.md git-2.56.1.tar.gz git-2.56.1.windows.1.tar.gz dugite-native-2.56.1-1.tar.gz
-                 ffmpeg-8.1.4.tar.xz FFmpeg-LICENSE.txt build-ffmpeg.sh)
+                 ffmpeg-8.1.4.tar.xz FFmpeg-LICENSE.txt build-ffmpeg.sh
+                 FilePika-update.json FilePika-update.json.sig)
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           if gh release view "$TAG" --json isDraft --jq '.isDraft' > draft; then

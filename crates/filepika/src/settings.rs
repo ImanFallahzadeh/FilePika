@@ -35,6 +35,7 @@ pub struct Settings {
     pub hidden: bool,
     pub private: bool,
     pub disable_updates: bool,
+    pub auto_install_updates: bool,
 }
 impl Global for Settings {}
 impl Settings {
