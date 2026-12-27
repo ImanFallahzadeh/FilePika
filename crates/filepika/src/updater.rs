@@ -1,4 +1,6 @@
 use renamore::rename_exclusive;
+mod download;
+pub use download::Progress;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use semver::Version;
 use serde::Deserialize;
@@ -170,25 +172,6 @@ fn authenticate(
     Ok(signed)
 }
 
-fn fetch(url: &str, seconds: u64) -> io::Result<impl Read> {
-    let config = ureq::Agent::config_builder()
-        .https_only(true)
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .build();
-    let response = ureq::Agent::new_with_config(config)
-        .get(url)
-        .header(
-            "User-Agent",
-            concat!("FilePika/", env!("CARGO_PKG_VERSION")),
-        )
-        .call()
-        .map_err(io::Error::other)?;
-    if response.status().as_u16() != 200 {
-        return Err(io::Error::other("Unexpected response from GitHub."));
-    }
-    Ok(response.into_body().into_reader())
-}
-
 pub fn check() -> io::Result<Option<Update>> {
     if packaged() {
         return Err(io::Error::other(
@@ -196,7 +179,7 @@ pub fn check() -> io::Result<Option<Update>> {
         ));
     }
     let asset = platform()?;
-    let release = serde_json::from_reader(fetch(API, 15)?.take(2 * 1024 * 1024))?;
+    let release = serde_json::from_slice(&download::metadata(API, 2 * 1024 * 1024)?)?;
     check_release(release, CURRENT, asset)
 }
 
@@ -205,14 +188,8 @@ fn check_release(release: Release, current: &str, asset: &str) -> io::Result<Opt
         return Ok(None);
     };
     let url = format!("{DOWNLOADS}/v{}/FilePika-update.json", update.version);
-    let mut manifest = Vec::new();
-    let mut signature = Vec::new();
-    fetch(&url, 15)?
-        .take(MAX_MANIFEST + 1)
-        .read_to_end(&mut manifest)?;
-    fetch(&format!("{url}.sig"), 15)?
-        .take(65)
-        .read_to_end(&mut signature)?;
+    let manifest = download::metadata(&url, MAX_MANIFEST)?;
+    let signature = download::metadata(&format!("{url}.sig"), 64)?;
     // Ed25519 SubjectPublicKeyInfo has a fixed 12-byte DER prefix.
     authenticate(
         update,
@@ -226,14 +203,6 @@ fn check_release(release: Release, current: &str, asset: &str) -> io::Result<Opt
 }
 
 impl Update {
-    fn download(&self, dir: &Path) -> io::Result<PathBuf> {
-        let name = platform()?;
-        // Construct the URL locally. Never execute a URL provided by release notes.
-        let url = format!("{DOWNLOADS}/v{}/{name}", self.version);
-        let file = dir.join(name);
-        self.verify_into(fetch(&url, 180)?, fs::File::create_new(&file)?)?;
-        Ok(file)
-    }
     fn verify_into(&self, input: impl Read, mut output: impl Write) -> io::Result<()> {
         let mut reader = input.take(self.size + 1);
         let mut hash = Sha256::new();
@@ -249,7 +218,8 @@ impl Update {
             count += n as u64;
         }
         if count != self.size || hash.finalize()[..] != self.digest {
-            return Err(io::Error::other(
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
                 "Download failed verification. Nothing installed.",
             ));
         }
@@ -324,7 +294,7 @@ pub struct Staged {
     backup: PathBuf,
 }
 
-pub fn stage(update: &Update) -> io::Result<Staged> {
+pub fn stage(update: &Update, progress: impl Fn(Progress)) -> io::Result<Staged> {
     if !official() {
         return Err(io::Error::other(
             "Install updates from an official release.",
@@ -351,7 +321,11 @@ pub fn stage(update: &Update) -> io::Result<Staged> {
         builder.permissions(fs::Permissions::from_mode(0o700));
     }
     let dir = builder.prefix(".filepika-update-").tempdir_in(parent)?;
-    let incoming = update.download(dir.path())?;
+    let cache = dirs::cache_dir()
+        .ok_or_else(|| io::Error::other("No update cache directory."))?
+        .join("FilePika")
+        .join("Updates");
+    let incoming = update.download(dir.path(), &cache, progress)?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let incoming = unpack(incoming, dir.path())?;
     Ok(Staged {
@@ -594,12 +568,14 @@ mod tests {
     #[test]
     #[ignore = "Downloads the current public release without installing it"]
     fn verify_live_release() {
-        let r = serde_json::from_reader(fetch(API, 30).unwrap().take(2 * 1024 * 1024)).unwrap();
+        let r = serde_json::from_slice(&download::metadata(API, 2 * 1024 * 1024).unwrap()).unwrap();
         let update = check_release(r, "0.0.0", platform().unwrap())
             .unwrap()
             .unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let file = update.download(dir.path()).unwrap();
+        let file = update
+            .download(dir.path(), &dir.path().join("cache"), |p| println!("{p:?}"))
+            .unwrap();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         unpack(file, dir.path()).unwrap();
         #[cfg(windows)]

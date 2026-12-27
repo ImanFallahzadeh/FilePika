@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - "crates/filepika/src/updater.rs"
+      - "crates/filepika/src/updater/**"
       - "packaging/sign-update.mjs"
       - "packaging/update-public.der"
       - ".github/workflows/update-tests.yml"

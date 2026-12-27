@@ -176,6 +176,8 @@ Official standalone builds check GitHub for newer stable releases at startup and
 
 To update manually, use **Check now** or **Check for updates** in the command palette, then **Download and install**. FilePika checks the [Ed25519 signature](CODE_SIGNING.md#desktop-update-signatures) on the release manifest before offering an update. It matches your OS, CPU and Standard or Media edition, then checks the downloaded size and SHA-256 against the signed entry before unpacking. Missing signatures and mismatches stop the update. Staging requires write access beside the installed application.
 
+**Interrupted downloads** resume from the saved byte when you retry the same package, even after reopening FilePika. Settings shows download progress and retry delays. Temporary network errors trigger up to four retries with 1, 2, 4 and 8 second delays. A server can request a longer wait. The package has no total time limit. Each network read has a 30–180 second timeout that adapts to observed speed and retry count. If the server ignores the requested range, FilePika starts over. The complete package must still match the signed SHA-256 digest.
+
 Keep FilePika open until installation finishes. Close and reopen it when convenient. The previous executable or macOS app bundle stays beside the new one with a versioned `.bak` suffix. You can remove that backup after confirming the new version works. Linux updates replace the executable only.
 
 ## Settings and personalization

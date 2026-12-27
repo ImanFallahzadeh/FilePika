@@ -384,7 +384,7 @@ pub(super) enum Updates {
     Checking,
     Current,
     Available(Update),
-    Installing,
+    Installing(String),
     Installed(String),
     Error(String),
 }
@@ -393,7 +393,7 @@ impl Updates {
     pub(super) fn badge(&self) -> Option<&'static str> {
         match self {
             Self::Available(_) => Some("Update"),
-            Self::Installing => Some("Updating…"),
+            Self::Installing(_) => Some("Updating…"),
             Self::Installed(_) => Some("Reopen app"),
             _ => None,
         }
@@ -449,7 +449,7 @@ impl Workspace {
         }
         if matches!(
             self.updates,
-            Updates::Installing | Updates::Checking | Updates::Installed(_)
+            Updates::Installing(_) | Updates::Checking | Updates::Installed(_)
         ) {
             return;
         }
@@ -482,10 +482,33 @@ impl Workspace {
         };
         let update = update.clone();
         let version = update.version.to_string();
-        self.updates = Updates::Installing;
+        self.updates = Updates::Installing("Preparing update…".into());
         let download = update.clone();
-        let task = cx.background_spawn(async move { updater::stage(&download) });
+        let (tx, rx) = async_channel::unbounded();
+        let task = cx.background_spawn(async move {
+            updater::stage(&download, |event| {
+                let _ = tx.try_send(event);
+            })
+        });
         cx.spawn(async move |this, cx| {
+            while let Ok(event) = rx.recv().await {
+                let _ = this.update(cx, |s, cx| {
+                    use updater::Progress::*;
+                    s.updates = Updates::Installing(match event {
+                        Receiving(done, size) => format!(
+                            "Downloading · {}% · {} of {}",
+                            done * 100 / size,
+                            view::bytes(done),
+                            view::bytes(size)
+                        ),
+                        Waiting(attempt, seconds) => {
+                            format!("Connection interrupted. Retry {attempt} in {seconds}s…")
+                        }
+                        Verifying => "Verifying package and preparing installation…".into(),
+                    });
+                    cx.notify();
+                });
+            }
             let staged = task.await;
             let _ = this.update(cx, |s, cx| {
                 if automatic && !auto_install(cx.global::<Settings>()) {
@@ -515,9 +538,7 @@ impl Workspace {
                 update.version,
                 view::bytes(update.size)
             ),
-            Updates::Installing => {
-                "Downloading and verifying the update. Keep FilePika open.".into()
-            }
+            Updates::Installing(status) => status.clone(),
             Updates::Installed(version) => {
                 format!("v{version} installed. Close and reopen FilePika to use it.")
             }
@@ -531,7 +552,7 @@ impl Workspace {
             );
         } else if !matches!(
             self.updates,
-            Updates::Checking | Updates::Installing | Updates::Installed(_)
+            Updates::Checking | Updates::Installing(_) | Updates::Installed(_)
         ) {
             actions = actions.child(
                 chip("check-updates", true, t)
