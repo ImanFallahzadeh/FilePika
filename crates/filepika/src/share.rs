@@ -112,7 +112,7 @@ fn snapshot(paths: &[PathBuf], job: &Job) -> io::Result<Payload> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
     let temp = builder.prefix("FilePika-Share-").tempdir()?;
     let meta = first.symlink_metadata()?;
