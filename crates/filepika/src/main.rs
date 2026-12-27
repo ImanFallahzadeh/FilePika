@@ -11,6 +11,7 @@ mod git;
 mod library;
 mod media_tools;
 mod rclone;
+mod share;
 mod updater;
 use filepika_core::operations::archive;
 #[derive(Default)]

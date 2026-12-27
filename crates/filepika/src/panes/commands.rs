@@ -18,6 +18,7 @@ mod plugins;
 mod properties;
 mod queue;
 mod quick;
+mod sharing;
 mod terminal;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
@@ -40,6 +41,7 @@ use theme::Palette;
 pub(super) struct Operations {
     git_tool: crate::git::Tool,
     developer: Option<developer::Panel>,
+    share: Option<sharing::Panel>,
     quick: Option<quick::Look>,
     encryption: Option<encryption::Dialog>,
     plugins: Option<plugins::Dialog>,
@@ -225,6 +227,10 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.ops.share.is_some() {
+            self.share_key(e, cx);
+            return;
+        }
         if self.ops.developer.is_some() {
             self.developer_key(e, cx);
             return;
@@ -363,6 +369,13 @@ impl Workspace {
             return;
         }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.modifiers.shift && k.key == "s" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.open_share(None, cx);
+                }
+                return;
+            }
             if k.modifiers.shift && k.key == "b" {
                 cx.stop_propagation();
                 if !e.is_held {
@@ -670,7 +683,8 @@ impl Workspace {
         clipboard: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.ops.network.is_some()
+        if self.ops.share.is_some()
+            || self.ops.network.is_some()
             || self.ops.quick.is_some()
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
@@ -1180,6 +1194,7 @@ impl Workspace {
                 options.push(("Extract to…", "", None));
             }
             options.push(("Compress…", "ZIP / 7z", None));
+            options.push(("FilePika Share", "Ctrl+Shift+S", None));
             let encrypted = count == 1 && !folder && encryption::is_age(&tab.selected_paths()[0]);
             options.push((
                 if encrypted {
@@ -1241,6 +1256,10 @@ impl Workspace {
                         cx.notify();
                         if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
                             s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "FilePika Share" {
+                            s.open_share(None, cx);
                             return;
                         }
                         if label == "Quick Look" {
@@ -1490,6 +1509,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(panel) = &self.ops.share {
+            return Some(panel.card(t, cx));
         }
         if let Some(panel) = &self.ops.developer {
             return Some(panel.card(t, cx));

@@ -621,6 +621,18 @@ impl Browser {
                     .child("FilePika"),
             )
             .child(places)
+            .child(control(t,"share").flex_shrink_0()
+                .child(icon("M4 12H18M12 6L18 12L12 18M4 5V19",t.accent))
+                .child("FilePika Share")
+                .on_click(cx.listener(|_,_,_,cx|cx.emit(PaneEvent::Share(None))))
+                .on_drop(cx.listener(|_, drag: &FileDrag, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(paths) = drag.paths() { cx.emit(PaneEvent::Share(Some(paths))); }
+                }))
+                .on_drop(cx.listener(|_, drag: &ExternalPaths, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(PaneEvent::Share(Some(drag.paths().to_vec())));
+                })))
             .child(control(t,"network").flex_shrink_0()
                 .child(icon("M4 4H20V11H4ZM8 8H9M12 11V16M4 16H20M4 16V20M20 16V20M12 16V20",t.accent))
                 .child("Network & Cloud")

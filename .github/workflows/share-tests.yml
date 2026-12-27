@@ -1,0 +1,29 @@
+name: FilePika Share tests
+on:
+  push:
+    paths:
+      - "crates/filepika/src/share.rs"
+      - "crates/filepika/src/share/**"
+      - "crates/filepika/src/panes/commands/sharing.rs"
+      - ".github/workflows/share-tests.yml"
+permissions:
+  contents: read
+jobs:
+  share:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Test sharing, QR decoding and local HTTPS transfers
+        run: cargo test --locked -p filepika share

@@ -12,6 +12,7 @@ pub(super) enum PaneEvent {
     Smart(String),
     Archive(PathBuf),
     Network,
+    Share(Option<Vec<PathBuf>>),
     Settings,
     Toggle,
     Switch,
@@ -94,6 +95,10 @@ impl Workspace {
                 cx.notify();
             }
             PaneEvent::Network => self.open_network(cx),
+            PaneEvent::Share(paths) => {
+                self.focus_pane(index, window, cx);
+                self.open_share(paths.clone(), cx);
+            }
             PaneEvent::Settings => self.open_preferences(cx),
             PaneEvent::Archive(path) => {
                 self.focus_pane(index, window, cx);

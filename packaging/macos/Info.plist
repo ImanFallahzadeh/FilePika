@@ -20,5 +20,9 @@
     <string>@VERSION@</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>FilePika Share uses your local network to find nearby shares and transfer selected files.</string>
+    <key>NSBonjourServices</key>
+    <array><string>_filepika._tcp</string></array>
 </dict>
 </plist>

@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone, Copy)]
 enum PaletteAction {
+    Share,
     Developer,
     Editor(usize),
     Terminal(bool),
@@ -87,6 +88,11 @@ impl Workspace {
             })
         };
         if writable {
+            add(
+                "FilePika Share · Nearby devices and QR code",
+                "Ctrl+Shift+S",
+                Share,
+            );
             add("Git · Developer tools", "Ctrl+Shift+B", Developer);
             add("Open in VS Code", "", Editor(0));
             add("Open in Cursor", "", Editor(1));
@@ -201,6 +207,7 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Share => self.open_share(None, cx),
             Developer => self.open_developer(cx),
             Editor(index) => self.open_editor(index, cx),
             Plugins => self.open_plugins(cx),
