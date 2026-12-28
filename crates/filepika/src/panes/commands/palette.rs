@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone, Copy)]
 enum PaletteAction {
+    Studio,
     Share,
     Developer,
     Editor(usize),
@@ -88,6 +89,11 @@ impl Workspace {
             })
         };
         if writable {
+            add(
+                "File Conversion Studio · Convert to…",
+                "Ctrl+Shift+M",
+                Studio,
+            );
             add(
                 "FilePika Share · Nearby devices and QR code",
                 "Ctrl+Shift+S",
@@ -207,6 +213,7 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Studio => self.open_studio(cx),
             Share => self.open_share(None, cx),
             Developer => self.open_developer(cx),
             Editor(index) => self.open_editor(index, cx),

@@ -1,0 +1,48 @@
+name: File Conversion Studio tests
+on:
+  push:
+    paths:
+      - "crates/filepika/src/conversion.rs"
+      - "crates/filepika/src/conversion/**"
+      - "crates/filepika/src/panes/commands/studio.rs"
+      - "crates/filepika/src/media_tools.rs"
+      - "packaging/build-ffmpeg.sh"
+      - ".github/workflows/conversion-tests.yml"
+permissions:
+  contents: read
+jobs:
+  conversion:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Test conversion studio, image codecs, PDF operations and cancellation
+        run: cargo test --locked -p filepika conversion
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc make diffutils tar xz curl
+      - name: Build media tools on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash packaging/build-ffmpeg.sh
+      - name: Build media tools on Unix
+        if: runner.os != 'Windows'
+        run: bash packaging/build-ffmpeg.sh
+      - name: Convert sample video and audio using packaged codecs
+        shell: bash
+        run: |
+          export PATH="$PWD/target/media:$PATH"
+          cargo test --locked -p filepika conversion::tests::bundled_codecs -- --ignored

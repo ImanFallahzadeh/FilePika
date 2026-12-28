@@ -35,6 +35,10 @@ impl Tools {
 
     #[cfg(not(bundled_media))]
     pub fn path(&self, name: &str) -> Result<PathBuf, String> {
+        Self::system_path(name)
+    }
+
+    pub fn system_path(name: &str) -> Result<PathBuf, String> {
         let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
         let path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .chain(
@@ -46,9 +50,7 @@ impl Tools {
             .filter(|dir| dir.is_absolute())
             .map(|dir| dir.join(&exe))
             .find(|p| p.is_file())
-            .ok_or(
-                "Download FilePika Media or install FFmpeg and FFprobe on PATH to preview videos.",
-            )?;
+            .ok_or("Install FFmpeg and FFprobe on PATH or use FilePika Media.")?;
 
         Ok(path)
     }
