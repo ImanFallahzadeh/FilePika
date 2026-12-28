@@ -119,6 +119,7 @@ impl Workspace {
                 panes: vec![pane],
                 active: 0,
                 split: false,
+                quad: false,
             };
         }
         if let Err(e) = m.change(name, Some(snapshot)) {
@@ -217,7 +218,9 @@ impl Workspace {
             let open = name.clone();
             let delete = name.clone();
             let count: usize = layout.panes.iter().map(|p| p.tabs.len()).sum();
-            let description = if layout.split {
+            let description = if layout.split && layout.quad {
+                "Four panes"
+            } else if layout.split {
                 "Split"
             } else if m.group {
                 "Group"

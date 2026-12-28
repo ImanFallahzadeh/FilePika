@@ -7,6 +7,8 @@ struct Session {
     panes: Vec<SavedPane>,
     active: usize,
     split: bool,
+    #[serde(default)]
+    quad: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct SavedPane {
@@ -46,7 +48,7 @@ impl Session {
 
     fn available(self) -> Option<Self> {
         let mut session = self;
-        if !(1..=2).contains(&session.panes.len()) {
+        if !(1..=4).contains(&session.panes.len()) {
             return None;
         }
         for pane in &mut session.panes {
@@ -62,12 +64,19 @@ impl Session {
             });
             pane.active = active.min(pane.tabs.len().saturating_sub(1));
         }
+        session.active = session
+            .panes
+            .iter()
+            .take(session.active)
+            .filter(|p| !p.tabs.is_empty())
+            .count();
         session.panes.retain(|pane| !pane.tabs.is_empty());
         if session.panes.is_empty() {
             return None;
         }
         session.active = session.active.min(session.panes.len() - 1);
-        session.split &= session.panes.len() == 2;
+        session.split &= session.panes.len() >= 2;
+        session.quad &= session.panes.len() >= 3;
         Some(session)
     }
 }
@@ -135,12 +144,14 @@ impl Workspace {
             panes,
             active: self.active,
             split: self.split,
+            quad: self.quad,
         }
     }
 
     fn restore(&mut self, session: Session, window: &mut Window, cx: &mut Context<Self>) {
         self.panes.truncate(session.panes.len());
         self.split = session.split;
+        self.quad = session.quad;
         for (i, pane) in session.panes.into_iter().enumerate() {
             if i == self.panes.len() {
                 self.add_pane(pane.tabs[0].path.clone(), window, cx);
@@ -150,6 +161,16 @@ impl Workspace {
                 b.tabs.clear();
                 b.append_saved(pane, cx);
             });
+        }
+        if self.panes.len() == 3 {
+            let path = self.panes[2]
+                .read(cx)
+                .current()
+                .history
+                .current()
+                .to_owned();
+            self.add_pane(path, window, cx);
+            self.panes[3].update(cx, |b, _| b.split = self.split);
         }
         self.focus_pane(session.active, window, cx);
     }
@@ -182,6 +203,44 @@ impl Workspace {
 mod tests {
     use super::{Session, Workspace, fs};
     use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn quad_session_cycle_and_restore(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_owned();
+        let (app, cx) = cx.add_window_view(|w, cx| Workspace::new(root.clone(), w, cx));
+        cx.simulate_keystrokes("shift-f6 shift-tab ctrl-t");
+        cx.run_until_parked();
+        let session = app.read_with(cx, |s, cx| s.snapshot(cx));
+        assert!(session.split && session.quad);
+        assert_eq!(session.active, 3);
+        assert_eq!(session.panes[3].tabs.len(), 2);
+        assert!(
+            cx.debug_bounds("pane-2").unwrap().origin.y
+                > cx.debug_bounds("pane-0").unwrap().origin.y
+        );
+        session.save(&root).unwrap();
+        cx.simulate_keystrokes("shift-f6 tab");
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| {
+            assert_eq!(s.active, 2);
+            assert_eq!(s.visible_panes(), 2..4);
+        });
+        cx.simulate_keystrokes("f6");
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| assert!(!s.split));
+        let saved = Session::read(&root).unwrap();
+        cx.update(|w, cx| app.update(cx, |s, cx| s.restore(saved, w, cx)));
+        cx.run_until_parked();
+        app.read_with(cx, |s, cx| {
+            assert_eq!(s.visible_panes(), 0..4);
+            assert_eq!(s.active, 3);
+            assert_eq!(s.panes[3].read(cx).tabs.len(), 2);
+        });
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| assert_eq!(s.active, 0));
+    }
 
     #[gpui::test]
     fn session_round_trip(cx: &mut TestAppContext) {

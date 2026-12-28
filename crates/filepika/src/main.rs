@@ -417,7 +417,9 @@ impl Browser {
             return;
         }
         match k.key.as_str() {
+            "f6" if k.modifiers.shift => cx.emit(PaneEvent::Quad),
             "f6" => cx.emit(PaneEvent::Toggle),
+            "tab" if self.split && k.modifiers.shift => cx.emit(PaneEvent::Previous),
             "tab" if self.split => cx.emit(PaneEvent::Switch),
             "f5" => self.refresh(cx),
             "enter" => {

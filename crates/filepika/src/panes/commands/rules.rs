@@ -39,7 +39,7 @@ impl Workspace {
         let roots = self
             .split
             .then(|| {
-                [self.active, 1 - self.active].map(|i| {
+                [self.active, self.active ^ 1].map(|i| {
                     self.panes[i]
                         .read(cx)
                         .current()
@@ -207,6 +207,7 @@ impl Workspace {
                             || ops.rules.is_some()
                             || ops.bulk.is_some()
                             || ops.organize.is_some()
+                            || ops.diff.is_some()
                             || ops.comparison.is_some()
                             || ops.network.is_some()
                             || ops.studio.is_some()

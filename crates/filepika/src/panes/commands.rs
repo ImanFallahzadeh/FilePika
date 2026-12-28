@@ -9,6 +9,7 @@ mod compare;
 mod conflict;
 mod console;
 mod developer;
+mod diff;
 mod encryption;
 mod instant;
 mod network;
@@ -61,6 +62,7 @@ pub(super) struct Operations {
     archive: Option<archives::Dialog>,
     bulk: Option<bulk::Dialog>,
     comparison: Option<compare::Dialog>,
+    diff: Option<diff::Viewer>,
     console: Option<console::Session>,
     analysis: Option<analysis::Dialog>,
     prompt: Option<Prompt>,
@@ -317,6 +319,11 @@ impl Workspace {
             }
             return;
         }
+        if self.ops.diff.is_some() {
+            cx.stop_propagation();
+            self.diff_action(&k.key, cx);
+            return;
+        }
         if self.ops.comparison.is_some() {
             cx.stop_propagation();
             if k.key == "escape" {
@@ -490,6 +497,13 @@ impl Workspace {
                     },
                     cx,
                 );
+            }
+            return;
+        }
+        if !primary && k.key == "f7" && k.modifiers.shift {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.compare_selected(cx);
             }
             return;
         }
@@ -737,6 +751,7 @@ impl Workspace {
             || self.ops.rules.is_some()
             || self.ops.organize.is_some()
             || self.ops.bulk.is_some()
+            || self.ops.diff.is_some()
             || self.ops.comparison.is_some()
             || self.ops.analysis.is_some()
             || self.console_visible()
@@ -1207,6 +1222,9 @@ impl Workspace {
                 options.push(("Extract here", "", None));
                 options.push(("Extract to…", "", None));
             }
+            if count == 2 && tab.selected_entries().iter().all(|entry| !entry.folder) {
+                options.push(("Compare files", "Shift+F7", None));
+            }
             options.push(("Compress…", "ZIP / 7z", None));
             if !folder
                 && tab
@@ -1278,6 +1296,10 @@ impl Workspace {
                         cx.notify();
                         if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
                             s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "Compare files" {
+                            s.compare_selected(cx);
                             return;
                         }
                         if label == "Convert to…" {
@@ -1455,10 +1477,21 @@ impl Workspace {
                 .on_click(cx.listener(|s, _, _, cx| s.open_palette(cx))),
         );
         if self.split {
-            bar = bar.child(
-                button("compare", "Compare", t)
-                    .on_click(cx.listener(|s, _, _, cx| s.compare_folders(cx))),
-            );
+            bar = bar
+                .child(
+                    button(
+                        "pane-grid",
+                        if self.quad { "Two panes" } else { "Four panes" },
+                        t,
+                    )
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.panes[s.active].update(cx, |_, cx| cx.emit(PaneEvent::Quad))
+                    })),
+                )
+                .child(
+                    button("compare", "Compare", t)
+                        .on_click(cx.listener(|s, _, _, cx| s.compare_folders(cx))),
+                );
         }
         for (label, redo, enabled) in [
             ("Undo", false, !self.ops.undo.is_empty()),
@@ -1577,6 +1610,9 @@ impl Workspace {
         }
         if self.ops.analysis.is_some() {
             return self.analysis_card(t, cx);
+        }
+        if let Some(v) = &self.ops.diff {
+            return Some(v.card(self.ops.comparison.is_some(), t, cx));
         }
         if self.ops.comparison.is_some() {
             return self.comparison_card(t, cx);

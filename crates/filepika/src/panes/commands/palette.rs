@@ -16,6 +16,8 @@ enum PaletteAction {
     Updates,
     Split,
     Compare,
+    Quad,
+    VisualDiff,
     Analyze(Mode),
     Switch,
     Theme,
@@ -137,7 +139,9 @@ impl Workspace {
         if !b.closed.is_empty() {
             add("Reopen closed tab", "Ctrl+Shift+T", Reopen);
         }
-        add("Toggle dual pane", "F6", Split);
+        add("Toggle split panes", "F6", Split);
+        add("Toggle four panes", "Shift+F6", Quad);
+        add("Visual diff · Compare files", "Shift+F7", VisualDiff);
         if self.split {
             add("Compare and sync folders", "F7", Compare);
             add("Switch pane", "Tab", Switch);
@@ -230,6 +234,7 @@ impl Workspace {
             Cloud => self.open_cloud(cx),
             Network => self.open_network(cx),
             Compare => self.compare_folders(cx),
+            VisualDiff => self.compare_selected(cx),
             Analyze(mode) => self.analyze(mode, cx),
             Settings => self.open_preferences(cx),
             Updates => self.open_updates(cx),
@@ -239,6 +244,7 @@ impl Workspace {
             Archive(label) => self.archive_action(label, cx),
             _ => self.panes[self.active].update(cx, |b, cx| match action {
                 Split => cx.emit(PaneEvent::Toggle),
+                Quad => cx.emit(PaneEvent::Quad),
                 Switch => cx.emit(PaneEvent::Switch),
                 Theme => b.toggle_theme(cx),
                 Grid => b.toggle_grid(cx),
