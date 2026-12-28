@@ -23,6 +23,8 @@ Quick Look reads the selected file on your device. Images, PDFs, audio and code 
 
 ### Encryption and plugins
 
+Recovery Center stores schedules, backup destinations and cleanup preferences under `FilePika/recovery` in the configuration directory. On macOS this directory may also contain original paths for items moved to Trash. Manual and pre-replace versions use `FilePika/Versions` in local app data. Scheduled backups use the chosen destination’s `FilePika Backups` folder. Copies include file contents, paths, timestamps, sizes and SHA-256 hashes. They are unencrypted. A synced destination can upload copies through its own provider. Stopping a schedule or clearing activity history leaves versions in place. Remove them in **File versions**. Auto-clean requires separate confirmation and permanently removes eligible trash items.
+
 Encryption runs locally and leaves the original items in place. FilePika does not save encryption passphrases in settings or history. If you paste a passphrase, it may remain in the system clipboard or clipboard history. Output names can reveal the original filename and may appear in the local search index. Decryption stages plaintext in a temporary file beside the input before publishing the result. An abnormal shutdown may leave temporary data behind.
 
 Custom plugin expressions live in `FilePika/plugins` under your configuration directory. Remove a script there and reopen the plugin panel to uninstall it. Previews pass the selected names, sizes, folder flags and selection positions to the local script engine. Approved plugin renames use the normal file operation history preference.

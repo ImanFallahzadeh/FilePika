@@ -559,6 +559,12 @@ impl Browser {
                     })),
             )
             .child(
+                control(t, "recovery-center")
+                    .child(icon(CLOCK, t.mint))
+                    .child("Recovery Center")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Recovery))),
+            )
+            .child(
                 control(t, "file-history")
                     .child(icon(CLOCK, t.blue))
                     .child("File History")

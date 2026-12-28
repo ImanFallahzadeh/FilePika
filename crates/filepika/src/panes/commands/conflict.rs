@@ -11,8 +11,8 @@ pub(super) struct Dialog {
 pub(super) async fn execute(
     jobs: &mut [Step],
     control: &Control,
-    interactive: bool,
-    prompts: async_channel::Sender<Dialog>,
+    recovery_enabled: bool,
+    prompts: Option<async_channel::Sender<Dialog>>,
     done: &mut Vec<usize>,
     inverse: &mut Batch,
     skipped: &mut usize,
@@ -24,7 +24,9 @@ pub(super) async fn execute(
         if control.cancelled() {
             return Err(cancelled());
         }
-        if interactive && let Some(conflict) = step.conflict()? {
+        if let Some(prompts) = &prompts
+            && let Some(conflict) = step.conflict()?
+        {
             let choice = match policy {
                 Some((choice, folder))
                     if choice != Choice::Replace
@@ -53,9 +55,26 @@ pub(super) async fn execute(
                 *skipped += 1;
                 continue;
             }
+            if recovery_enabled && choice == Choice::Replace {
+                crate::recovery::before_replace(&conflict.target)?;
+                if control.cancelled() {
+                    return Err(cancelled());
+                }
+            }
         }
+        #[cfg(target_os = "macos")]
+        let origin = match step.operation() {
+            Operation::Trash(path) if recovery_enabled => {
+                std::fs::symlink_metadata(path).ok().map(|m| (path, m))
+            }
+            _ => None,
+        };
         if let Some(reverse) = step.run(index + 1, control)? {
             inverse.push(reverse);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some((path, meta)) = origin {
+            let _ = crate::recovery::bin::remember(path, &meta);
         }
         done.push(index);
     }

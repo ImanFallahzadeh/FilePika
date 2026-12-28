@@ -8,6 +8,7 @@ pub(super) enum PaneEvent {
     ThisPc,
     InstantSearch,
     FileHistory,
+    Recovery,
     Automation,
     Smart(String),
     Archive(PathBuf),
@@ -58,6 +59,8 @@ impl Workspace {
         };
         workspace.add_pane(path, window, cx);
         workspace.setup_background(window, cx);
+        #[cfg(not(test))]
+        workspace.schedule_backups(cx);
         if crate::updater::official() {
             workspace.schedule_updates(cx);
         }
@@ -90,6 +93,7 @@ impl Workspace {
         };
         match event {
             PaneEvent::Smart(query) => self.open_smart(query.clone(), cx),
+            PaneEvent::Recovery => self.open_recovery(false, cx),
             PaneEvent::FileHistory => self.open_activity(cx),
             PaneEvent::Automation => self.open_rules(cx),
             PaneEvent::InstantSearch => self.open_instant(cx),

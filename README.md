@@ -461,6 +461,32 @@ Select two files in a pane and choose **Compare files** from the context menu, o
 
 The read-only viewer aligns UTF-8 text side by side and highlights added and removed lines. Binary files appear in 16-byte rows with hexadecimal offsets. Use **↑** and **↓** to jump between changes, **Swap** to reverse the sides, or click a row for details. Each file is limited to 2 MiB and text to 100,000 lines. Details show up to 4,096 characters per line.
 
+## Recovery Center · F11
+
+Open **Recovery Center** from the sidebar or command palette. To start with one file or folder, right-click it and choose **Versions & backup**.
+
+### Recycle Bin
+
+- Select a trashed item for a short text or metadata preview. **Restore** uses the original folder when available. **Restore to…** lets you choose another existing folder. A name collision stops the operation. The destination may need to be on the same volume.
+- Windows uses the system Recycle Bin and Linux uses the freedesktop Trash. On macOS FilePika reads the home volume’s `~/.Trash` when permitted. Dates there are approximate. Original paths are available for items FilePika could track when moving them to Trash. For other items choose **Restore to…**.
+- **Delete…**, **Empty bin…** and **Clean 30+ days…** require confirmation. Permanent deletion cannot be undone. Emptying the bin includes other apps’ listed items.
+- **Auto-clean** is off by default. After explicit confirmation it checks daily while running and permanently removes eligible items after 30 or 90 days. It excludes items trashed before activation and items without a known deletion date. On macOS only tracked items qualify. Use **Turn off** to stop future cleanup.
+
+### File versions
+
+**Save version** copies the selected file or the regular files in a folder into local app data. **Before replace** optionally saves a version before FilePika resolves a local transfer conflict with **Replace**, including **Apply to all**. If that backup fails, replacement stops. This setting does not intercept edits by other programs.
+
+Choose a version and **Compare to current** to open Visual Diff, or restore its contents. FilePika checks SHA-256 before publishing the copy and adds a numbered suffix if the original name is occupied. Restore individual files, including deleted ones, from **Show all**. Snapshots keep file contents and source paths. They do not reproduce permissions, links, empty directories or a complete filesystem image.
+
+### Automatic backup
+
+1. Select one local file or folder. Open **Recovery Center → Automatic backup**.
+2. Choose 5 minutes, hourly or daily. Use **Choose destination & start…** and select a separate trusted folder, ideally on another drive. FilePika creates a **FilePika Backups** directory there and runs the first backup.
+3. Select a schedule to check its last result, **Run now** or **Stop schedule**. The scheduler checks once a minute while FilePika runs and catches up after restart. An unavailable destination shows a failed run. Reconnect it and choose **Run now**.
+4. Use **File versions → Open backup…** to connect an existing **FilePika Backups** folder after reinstallation.
+
+Backups include hidden files. They are **unencrypted** and store full copies of changed files. They skip unchanged contents and retain versions until you delete them, even after you stop a schedule. Allow enough space. Disabling **Settings → Browsing → Record recents and file history** pauses scheduled jobs, pre-replace protection and auto-clean. Manual snapshots still work.
+
 ### File History
 
 Open **File History** from the sidebar or command palette. Type a path, operation or date to filter the last 200 completed local steps. Each entry shows the local time and the affected paths. Sync, automation, undo and redo have separate labels. Skipped or failed steps, remote transfers, archive jobs, external changes and terminal commands are excluded.

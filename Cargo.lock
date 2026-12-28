@@ -2246,6 +2246,7 @@ dependencies = [
  "sysinfo",
  "tar",
  "tempfile",
+ "trash",
  "ureq",
  "url",
  "vt100",

@@ -28,6 +28,7 @@ enum PaletteAction {
     InstantSearch,
     QuickLook,
     Activity,
+    Recovery,
     Plugins,
     Encryption,
     Automation,
@@ -119,6 +120,11 @@ impl Workspace {
             Cloud,
         );
         add("Network drives · FTP / SFTP / SMB", "Ctrl+K", Network);
+        add(
+            "Recovery Center · Recycle Bin, versions & automatic backup",
+            "F11",
+            Recovery,
+        );
         add("File history", "", Activity);
         add("Automation rules", "", Automation);
         add(
@@ -223,6 +229,7 @@ impl Workspace {
             Editor(index) => self.open_editor(index, cx),
             Plugins => self.open_plugins(cx),
             Encryption => self.open_encryption(cx),
+            Recovery => self.open_recovery(false, cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
             QuickLook => self.quick_open(cx),

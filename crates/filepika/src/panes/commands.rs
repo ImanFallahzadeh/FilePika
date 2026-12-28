@@ -1,6 +1,7 @@
 use super::*;
 mod activity;
 mod analysis;
+mod restore;
 mod rules;
 use filepika_core::operations::analysis::Mode;
 mod archives;
@@ -49,6 +50,7 @@ pub(super) struct Operations {
     encryption: Option<encryption::Dialog>,
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
+    recovery: Option<restore::Panel>,
     rules: Option<rules::Panel>,
     watches: Vec<rules::ActiveRule>,
     instant: instant::Search,
@@ -229,6 +231,13 @@ impl Workspace {
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
+            return;
+        }
+        if self.ops.recovery.is_some() && self.ops.diff.is_none() {
+            cx.stop_propagation();
+            if k.key == "escape" && !e.is_held {
+                self.close_recovery(cx);
+            }
             return;
         }
         if self.ops.studio.is_some() {
@@ -471,6 +480,13 @@ impl Workspace {
                 }
                 return;
             }
+        }
+        if !primary && k.key == "f11" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_recovery(false, cx);
+            }
+            return;
         }
         if !primary && k.key == "f12" {
             cx.stop_propagation();
@@ -747,6 +763,7 @@ impl Workspace {
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
             || self.ops.quick.is_some()
+            || self.ops.recovery.is_some()
             || self.ops.activity.is_some()
             || self.ops.rules.is_some()
             || self.ops.organize.is_some()
@@ -880,6 +897,7 @@ impl Workspace {
         .into();
         cx.notify();
         Self::poll_progress(&control, cx);
+        let recovery_enabled = !cx.global::<Settings>().private && !cfg!(test);
         let interactive = self.ops.queue.active() && direction == Direction::Forward;
         let (prompts, dialogs) = async_channel::bounded(1);
         let task = cx.background_spawn(async move {
@@ -890,8 +908,8 @@ impl Workspace {
             let result = conflict::execute(
                 &mut jobs,
                 &control,
-                interactive,
-                prompts,
+                recovery_enabled,
+                interactive.then_some(prompts),
                 &mut done,
                 &mut inverse,
                 &mut skipped,
@@ -1222,6 +1240,9 @@ impl Workspace {
                 options.push(("Extract here", "", None));
                 options.push(("Extract to…", "", None));
             }
+            if count == 1 {
+                options.push(("Versions & backup", "", None));
+            }
             if count == 2 && tab.selected_entries().iter().all(|entry| !entry.folder) {
                 options.push(("Compare files", "Shift+F7", None));
             }
@@ -1296,6 +1317,10 @@ impl Workspace {
                         cx.notify();
                         if matches!(label, "Compress…" | "Extract here" | "Extract to…") {
                             s.archive_action(label, cx);
+                            return;
+                        }
+                        if label == "Versions & backup" {
+                            s.open_recovery(true, cx);
                             return;
                         }
                         if label == "Compare files" {
@@ -1612,7 +1637,14 @@ impl Workspace {
             return self.analysis_card(t, cx);
         }
         if let Some(v) = &self.ops.diff {
-            return Some(v.card(self.ops.comparison.is_some(), t, cx));
+            return Some(v.card(
+                self.ops.comparison.is_some() || self.ops.recovery.is_some(),
+                t,
+                cx,
+            ));
+        }
+        if let Some(p) = &self.ops.recovery {
+            return Some(p.card(t, cx));
         }
         if self.ops.comparison.is_some() {
             return self.comparison_card(t, cx);
