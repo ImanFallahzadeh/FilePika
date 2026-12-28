@@ -46,9 +46,7 @@ impl Tools {
             .filter(|dir| dir.is_absolute())
             .map(|dir| dir.join(&exe))
             .find(|p| p.is_file())
-            .ok_or(
-                "Download FilePika Media or install FFmpeg and FFprobe on PATH to preview videos.",
-            )?;
+            .ok_or("Install FFmpeg and FFprobe on PATH or use FilePika Media.")?;
 
         Ok(path)
     }

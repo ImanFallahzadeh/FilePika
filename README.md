@@ -117,6 +117,21 @@ Use **Open folder**, **Up**, **Refresh** or F5, and select files or folders for 
 
 FilePika lists supported profiles from the default rclone configuration. Environment-only remotes, single-letter names and configurations requiring an interactive password are unsupported. **Disconnect** closes the current view. Manage or remove profiles through `rclone config`.
 
+## File Conversion Studio
+
+Select one or more local files of the same category and right-click **Convert to…**. You can also open **File Conversion Studio** from the command palette or press **Ctrl+Shift+M** (**Cmd+Shift+M** on macOS). With nothing selected, the shortcut opens a file picker.
+
+| Input | What you can do |
+| --- | --- |
+| JPG, PNG, WebP, BMP, GIF, TIFF | Export JPG, PNG, WebP, AVIF, BMP or TIFF. Choose Web or Email, center crop, limit the longest edge and adjust lossy quality. Preview the first file side by side with dimensions and encoded size. AVIF shows the resized pixels before encoding. Only the first frame is used, up to 64 megapixels. |
+| Video | Export MP4, MOV, MKV or WebM, limit width, aim for an approximate file size or make a looping 12 fps GIF. Target size controls bitrate and is not a hard limit. |
+| Audio or video | Convert the first audio track to FLAC, WAV, MP3 or AAC. MP3 and AAC offer adjustable stereo bitrates. |
+| Unlocked PDF, up to 256 MiB each | Reorder and merge documents, split into a folder of numbered pages or compress streams. Compression saves a copy only when smaller. Forms, signatures and bookmarks may be lost. |
+
+**Media tools** — Images and PDFs work offline in both editions. Standard needs FFmpeg and FFprobe on PATH for audio and video. **Media** includes FFmpeg and FFprobe for every Studio output, including MP3 and WebM (VP9 + Opus), on Windows, macOS and Linux. No separate installation is needed. Input codec support depends on the build.
+
+Choose an output folder or save beside each original. A merge defaults to the first document's folder. Existing names get a numbered suffix. **Cancel** stops at the next processing checkpoint and keeps completed outputs. The results list shows saved paths and any errors.
+
 ## FilePika Share
 
 Transfer selected files over a trusted local IPv4 network without a cloud account. Both devices must be on the same subnet. A guest Wi-Fi network that isolates devices can prevent transfers.
@@ -291,7 +306,7 @@ Image rotation and zoom affect the preview only. Password-protected PDFs require
 
 **Video setup** — Choose **Media** for offline video previews with FFmpeg and FFprobe included, or **Standard** for a smaller download. Updates preserve this choice. Standard requires both `ffmpeg` and `ffprobe` on PATH. Install them from a trusted [FFmpeg distribution](https://ffmpeg.org/download.html) and restart FilePika. On macOS, the viewer also checks the Homebrew bin directories. Video is decoded into a 960 × 540 preview at 24 fps with a stereo audio track when available.
 
-Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2.1 or later. The release includes the unmodified source archive, FFmpeg-LICENSE.txt and build-ffmpeg.sh. Codec support varies by build. To rebuild Media on the target architecture, run `bash packaging/build-ffmpeg.sh` (MINGW64 on Windows), set `FILEPIKA_MEDIA_DIR` to the absolute native path of `target/media`, then build FilePika normally. Unset it to build Standard.
+Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2.1 or later. The Media tools link [LAME 3.100](https://lame.sourceforge.io/), [libvpx 1.15.2](https://github.com/webmproject/libvpx) and [Opus 1.5.2](https://opus-codec.org/) statically. Releases include the FFmpeg source archive, FFmpeg-LICENSE.txt, Media-codecs.tar.gz (codec sources and notices) and build-ffmpeg.sh. Codec support varies by build. To rebuild Media on the target architecture, run `bash packaging/build-ffmpeg.sh` (MINGW64 on Windows), set `FILEPIKA_MEDIA_DIR` to the absolute native path of `target/media`, then build FilePika normally. Unset it to build Standard.
 
 ## System clipboard and native drag and drop
 
@@ -478,6 +493,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
+| File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
 | FilePika Share | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
