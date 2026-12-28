@@ -128,7 +128,7 @@ Select one or more local files of the same category and right-click **Convert to
 | Audio or video | Convert the first audio track to FLAC, WAV, MP3 or AAC. MP3 and AAC offer adjustable stereo bitrates. |
 | Unlocked PDF, up to 256 MiB each | Reorder and merge documents, split into a folder of numbered pages or compress streams. Compression saves a copy only when smaller. Forms, signatures and bookmarks may be lost. |
 
-**Media tools** — Images and PDFs work offline in both editions. Standard needs FFmpeg and FFprobe on PATH for audio and video. Media includes tools for MPEG-4 video with AAC, GIF, WAV, FLAC and AAC output. Both editions use system FFmpeg and FFprobe for MP3 (libmp3lame) and WebM (libvpx-vp9 and libopus). Input codec support depends on the build.
+**Media tools** — Images and PDFs work offline in both editions. Standard needs FFmpeg and FFprobe on PATH for audio and video. **Media** includes FFmpeg and FFprobe for every Studio output, including MP3 and WebM (VP9 + Opus), on Windows, macOS and Linux. No separate installation is needed. Input codec support depends on the build.
 
 Choose an output folder or save beside each original. A merge defaults to the first document's folder. Existing names get a numbered suffix. **Cancel** stops at the next processing checkpoint and keeps completed outputs. The results list shows saved paths and any errors.
 
@@ -306,7 +306,7 @@ Image rotation and zoom affect the preview only. Password-protected PDFs require
 
 **Video setup** — Choose **Media** for offline video previews with FFmpeg and FFprobe included, or **Standard** for a smaller download. Updates preserve this choice. Standard requires both `ffmpeg` and `ffprobe` on PATH. Install them from a trusted [FFmpeg distribution](https://ffmpeg.org/download.html) and restart FilePika. On macOS, the viewer also checks the Homebrew bin directories. Video is decoded into a 960 × 540 preview at 24 fps with a stereo audio track when available.
 
-Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2.1 or later. The release includes the unmodified source archive, FFmpeg-LICENSE.txt and build-ffmpeg.sh. Codec support varies by build. To rebuild Media on the target architecture, run `bash packaging/build-ffmpeg.sh` (MINGW64 on Windows), set `FILEPIKA_MEDIA_DIR` to the absolute native path of `target/media`, then build FilePika normally. Unset it to build Standard.
+Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2.1 or later. The Media tools link [LAME 3.100](https://lame.sourceforge.io/), [libvpx 1.15.2](https://github.com/webmproject/libvpx) and [Opus 1.5.2](https://opus-codec.org/) statically. Releases include the FFmpeg source archive, FFmpeg-LICENSE.txt, Media-codecs.tar.gz (codec sources and notices) and build-ffmpeg.sh. Codec support varies by build. To rebuild Media on the target architecture, run `bash packaging/build-ffmpeg.sh` (MINGW64 on Windows), set `FILEPIKA_MEDIA_DIR` to the absolute native path of `target/media`, then build FilePika normally. Unset it to build Standard.
 
 ## System clipboard and native drag and drop
 

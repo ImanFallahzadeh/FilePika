@@ -95,15 +95,7 @@ pub(super) fn convert(
     job: &Job,
 ) -> io::Result<()> {
     let fmt = opts.format;
-    let tool = |name: &str| {
-        if matches!(fmt, Webm | Mp3) {
-            Tools::system_path(name).map_err(|_| {
-                io::Error::other("MP3 and WebM need a system FFmpeg with the matching encoders.")
-            })
-        } else {
-            tools.path(name).map_err(io::Error::other)
-        }
-    };
+    let tool = |name: &str| tools.path(name).map_err(io::Error::other);
     let duration = duration(&tool("ffprobe")?, path, job)?;
     let mut cmd = command(&tool("ffmpeg")?);
     cmd.args(["-nostdin", "-n", "-i"]).arg(path).args([
@@ -165,6 +157,9 @@ pub(super) fn convert(
             format!("min(iw,{})", opts.max_edge)
         };
         cmd.args(["-vf", &format!("scale='trunc({width}/2)*2':-2")]);
+        if fmt == Webm {
+            cmd.args(["-cpu-used", "4", "-row-mt", "1"]);
+        }
         if opts.target_mib != 0 {
             cmd.args(["-b:v", &bitrate(opts.target_mib, duration)?]);
         } else if fmt == Webm {

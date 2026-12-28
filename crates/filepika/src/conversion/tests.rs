@@ -103,21 +103,17 @@ fn pdf_round_trip() {
     }
 }
 #[test]
-#[ignore = "Requires full FFmpeg with MP3, VP9 and Opus encoders"]
+#[cfg_attr(
+    not(bundled_media),
+    ignore = "Requires full FFmpeg with MP3, VP9 and Opus encoders"
+)]
 fn media_formats() {
-    check_media(true);
-}
-#[test]
-#[ignore = "Requires the FilePika Media executables on PATH"]
-fn bundled_codecs() {
-    check_media(false);
-}
-fn check_media(full: bool) {
     use std::process::Command;
+    let tools = crate::media_tools::Tools::new().unwrap();
     let d = tempfile::tempdir().unwrap();
     let input = d.path().join("sample clip.mp4");
     assert!(
-        Command::new("ffmpeg")
+        Command::new(tools.path("ffmpeg").unwrap())
             .args([
                 "-v",
                 "error",
@@ -142,9 +138,6 @@ fn check_media(full: bool) {
             .success()
     );
     for &fmt in formats(Kind::Video) {
-        if !full && matches!(fmt, Webm | Mp3) {
-            continue;
-        }
         let mut p = plan(&[&input], fmt);
         if fmt.video() {
             p.options.target_mib = 1;
@@ -155,12 +148,12 @@ fn check_media(full: bool) {
             assert_eq!(image::image_dimensions(&output).unwrap(), (160, 90));
             continue;
         }
-        let result = Command::new("ffprobe")
+        let result = Command::new(tools.path("ffprobe").unwrap())
             .args([
                 "-v",
                 "error",
                 "-show_entries",
-                "stream=codec_type,width",
+                "stream=codec_type,codec_name,width",
                 "-of",
                 "csv=p=0",
             ])
@@ -169,6 +162,12 @@ fn check_media(full: bool) {
             .unwrap();
         assert!(result.status.success());
         let streams = String::from_utf8(result.stdout).unwrap();
+        if fmt == Mp3 {
+            assert!(streams.contains("mp3"));
+        }
+        if fmt == Webm {
+            assert!(streams.contains("vp9") && streams.contains("opus"));
+        }
         assert_eq!(streams.contains("audio"), fmt != Gif);
         assert_eq!(streams.contains("video"), !fmt.audio());
         if fmt.video() {

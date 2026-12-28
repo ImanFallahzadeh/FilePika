@@ -35,10 +35,6 @@ impl Tools {
 
     #[cfg(not(bundled_media))]
     pub fn path(&self, name: &str) -> Result<PathBuf, String> {
-        Self::system_path(name)
-    }
-
-    pub fn system_path(name: &str) -> Result<PathBuf, String> {
         let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
         let path = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .chain(

@@ -488,9 +488,9 @@ impl Panel {
                     ),
                 );
             }
-            if matches!(fmt, Webm | Mp3) {
+            if !cfg!(bundled_media) && matches!(fmt, Webm | Mp3) {
                 card = card.child(note(
-                    "Requires system FFmpeg and FFprobe with MP3 or VP9 + Opus encoding.".into(),
+                    "Use FilePika Media for built-in codecs or install FFmpeg and FFprobe with MP3 and VP9 + Opus support.".into(),
                 ));
             }
             if fmt == Merge {
