@@ -31,7 +31,7 @@ jobs:
         if: runner.os == 'Windows'
         with:
           msystem: MINGW64
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf make diffutils tar xz curl
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf make diffutils tar xz curl perl
       - name: Build media tools on Windows
         if: runner.os == 'Windows'
         shell: msys2 {0}
