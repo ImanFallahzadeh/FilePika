@@ -22,7 +22,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 
 | | |
 | --- | --- |
-| **Browse side by side** | Press F6 for two independent panes. Alt+click a folder to open it in the opposite pane. |
+| **Browse side by side** | Press F6 for two panes or Shift+F6 for four. Compare folders with F7 and inspect file differences with Shift+F7. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Preview files** | Press Space for Quick Look, Ctrl+G for Grid or Alt+P for the preview panel. |
 | **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
@@ -93,7 +93,7 @@ Press **Ctrl+Shift+B** (**Cmd+Shift+B** on macOS) inside a working tree. Check t
 - **Changes** shows staged, modified, untracked and ignored paths. Stage or unstage an individual file, compare changes side by side, or add an untracked path to the root `.gitignore`. Type a message to commit the staged changes. Use **Identity** to set a repository-local name and email.
 - **Branches** switches local branches or creates one from HEAD. **History** shows a graph of up to 100 commits. **Stashes** lets you apply or drop a stash. Stash includes untracked files.
 - **Push** uses Git's configured destination. **Pull** is fast-forward only. Use the integrated terminal for initial upstream configuration, authentication requiring a prompt and conflict resolution.
-- **Refresh** or F5 in the panel reloads the repository and updates file badges in both panes. Badges are a snapshot. Diff previews are limited to 10,000 lines and Git output to 4 MiB per command.
+- **Refresh** or F5 in the panel reloads the repository and updates file badges in all panes. Badges are a snapshot. Diff previews are limited to 10,000 lines and Git output to 4 MiB per command.
 - **Commands** offers **Open in VS Code**, **Open in Cursor** and **Open in Zed** for a single selected path or the current folder. Editors must be installed separately.
 
 Standard and Media release builds include Git 2.56.1 from [Dugite Native](https://github.com/desktop/dugite-native/releases/tag/v2.56.1-1). **Ctrl+J** opens the integrated terminal with bundled Git on its PATH. This does not install Git system-wide. See [Git COPYING](packaging/Git-COPYING) and [Dugite license](packaging/Dugite-LICENSE.md). To build with bundled Git, set `FILEPIKA_GIT_DIR` to the directory containing the original target-specific Dugite tar.gz archive. The build verifies its SHA-256. Without this setting, development builds use Git on PATH. Run a bundled build with `--check-git` for an offline test.
@@ -213,7 +213,7 @@ Keep FilePika open until installation finishes. Close and reopen it when conveni
 
 Open **Settings** in the sidebar or press **Ctrl+,** (**Cmd+,** on macOS). Changes save automatically. Press Esc or Enter to close the panel.
 
-- **Appearance** applies to both panes immediately. Pick dark or light mode, an orange, blue, mint or violet accent, and standard or compact list spacing. Recursive search keeps space for the parent folder.
+- **Appearance** applies to all panes immediately. Pick dark or light mode, an orange, blue, mint or violet accent, and standard or compact list spacing. Recursive search keeps space for the parent folder.
 - **Browsing** lets you start in Home, Downloads or Documents. An explicit launch path takes priority. An unavailable startup folder falls back to Home.
 - Choose list or grid, preview visibility and hidden files for new tabs. Existing tabs keep their own view. Saved bookmarks restore their own hidden-file setting.
 - Turn off **Record recents and file history** to stop recording recent files and local operations. Use **Clear** in Recent files to remove existing history.
@@ -390,7 +390,7 @@ Use the toolbar or these shortcuts. The toolbar shows progress and errors. You c
 
 ### Workspaces and named tab groups · F12
 
-- **Workspaces** saves both panes, the split state, active pane and tab, folder paths, sorting, hidden files, grid/list, icon size and preview visibility. **Restore** replaces the current layout. Save it first if you want to switch back.
+- **Workspaces** saves all panes, the split state, active pane and tab, folder paths, sorting, hidden files, grid/list, icon size and preview visibility. **Restore** replaces the current layout. Save it first if you want to switch back.
 - **Named tab groups** saves the active pane’s folder tabs. **Add tabs** appends them to the active pane with their group name. Existing tabs stay open.
 - Type a name and press Enter or click **Save**. Repeat Save to replace an existing name. Click **Delete** twice to remove a saved layout. Missing folders are skipped and archive views are excluded. If no folders are available, the current layout stays open.
 - Named layouts are stored separately from automatic startup session restore.
@@ -434,25 +434,58 @@ When a copy or move encounters an existing name, FilePika shows the incoming and
 
 Copying within the same folder adds a `Copy of ` prefix. Folder copies include hidden entries. Transfers reject links, Windows reparse points and special files. Cut requires a filesystem that supports an exclusive rename. To move between drives, copy first and check the destination before trashing the original.
 
-## Dual pane
+## Multi-pane layouts
 
 Click **Dual pane** in the sidebar or press <kbd>F6</kbd> to put two folders side by side. The second pane starts in the current folder. Each pane has its own tabs, navigation history, selection and filter.
 
 | Action | Control |
 | --- | --- |
-| Switch the active pane | Click inside a pane or press <kbd>Tab</kbd> |
+| Switch the active pane | Click inside a pane, press <kbd>Tab</kbd> to move forward or <kbd>Shift</kbd> + <kbd>Tab</kbd> to go back |
+| Toggle the 2 × 2 layout | <kbd>Shift</kbd> + <kbd>F6</kbd> or **Four panes** in the split toolbar. **Two panes** keeps the active row visible. |
 | Open a folder on the other side | <kbd>Alt</kbd> + click a folder, or select it and press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd> |
 | Return to one pane | <kbd>F6</kbd> keeps the active pane visible |
 
-The orange line marks the active pane. Sidebar actions and keyboard shortcuts apply there. Press <kbd>F6</kbd> again to restore the other pane and its tabs during the same session.
+The accent line marks the active pane. Sidebar actions and keyboard shortcuts apply there. F6 restores the previous split layout. Hidden panes keep their tabs. Workspaces and session restore remember the layout. Alt+click and automation rules use the opposite pane in the active row.
 
 ### Compare and sync folders
 
-Open two separate local folders in dual pane and press <kbd>F7</kbd> or click **Compare**. FilePika compares relative paths and file contents in the background. The scan covers both folder trees, including hidden items, regardless of search filters. A folder missing from one side appears as a single row for its entire tree.
+Open separate local folders and press <kbd>F7</kbd> or click **Compare**. The active row is selected initially. In four-pane mode you can choose any two numbered panes. The first number is the left side of the comparison, the second is the right. Filter by **Left only**, **Right only**, **Changed** or **Type mismatch**. Return to **All** to enable sync. FilePika compares relative paths and file contents in the background. The scan covers both folder trees, including hidden items, regardless of search filters. A folder missing from one side appears as a single row for its entire tree.
 
 Choose **Left → Right** or **Right → Left** to copy missing items in one direction. **Sync both** fills gaps on both sides in one undoable batch. Existing files stay in place. Different contents or a file and folder sharing a path appear as conflicts for manual review. Run Compare again to check the result. Sync never propagates deletions or overwrites existing items.
 
 **Rescan** refreshes the preview. **Esc** cancels a scan or transfer. If a source changes after preview, the copy stops and completed copies remain undoable as one batch. Scans read file contents and can take time on large folders. Nested roots, archives, links and special files are unsupported.
+
+### Visual diff viewer
+
+Select two files in a pane and choose **Compare files** from the context menu, or press **Shift+F7**. The shortcut also works with one file selected on each side of the active row. In folder comparison, choose **View diff** on a changed file. **Esc** returns to the same filtered results.
+
+The read-only viewer aligns UTF-8 text side by side and highlights added and removed lines. Binary files appear in 16-byte rows with hexadecimal offsets. Use **↑** and **↓** to jump between changes, **Swap** to reverse the sides, or click a row for details. Each file is limited to 2 MiB and text to 100,000 lines. Details show up to 4,096 characters per line.
+
+## Recovery Center · F11
+
+Open **Recovery Center** from the sidebar or command palette. To start with one file or folder, right-click it and choose **Versions & backup**.
+
+### Recycle Bin
+
+- Select a trashed item for a short text or metadata preview. **Restore** uses the original folder when available. **Restore to…** lets you choose another existing folder. A name collision stops the operation. The destination may need to be on the same volume.
+- Windows uses the system Recycle Bin and Linux uses the freedesktop Trash. On macOS FilePika reads the home volume’s `~/.Trash` when permitted. Dates there are approximate. Original paths are available for items FilePika could track when moving them to Trash. For other items choose **Restore to…**.
+- **Delete…**, **Empty bin…** and **Clean 30+ days…** require confirmation. Permanent deletion cannot be undone. Emptying the bin includes other apps’ listed items.
+- **Auto-clean** is off by default. After explicit confirmation it checks daily while running and permanently removes eligible items after 30 or 90 days. It excludes items trashed before activation and items without a known deletion date. On macOS only tracked items qualify. Use **Turn off** to stop future cleanup.
+
+### File versions
+
+**Save version** copies the selected file or the regular files in a folder into local app data. **Before replace** optionally saves a version before FilePika resolves a local transfer conflict with **Replace**, including **Apply to all**. If that backup fails, replacement stops. This setting does not intercept edits by other programs.
+
+Choose a version and **Compare to current** to open Visual Diff, or restore its contents. FilePika checks SHA-256 before publishing the copy and adds a numbered suffix if the original name is occupied. Restore individual files, including deleted ones, from **Show all**. Snapshots keep file contents and source paths. They do not reproduce permissions, links, empty directories or a complete filesystem image.
+
+### Automatic backup
+
+1. Select one local file or folder. Open **Recovery Center → Automatic backup**.
+2. Choose 5 minutes, hourly or daily. Use **Choose destination & start…** and select a separate trusted folder, ideally on another drive. FilePika creates a **FilePika Backups** directory there and runs the first backup.
+3. Select a schedule to check its last result, **Run now** or **Stop schedule**. The scheduler checks once a minute while FilePika runs and catches up after restart. An unavailable destination shows a failed run. Reconnect it and choose **Run now**.
+4. Use **File versions → Open backup…** to connect an existing **FilePika Backups** folder after reinstallation.
+
+Backups include hidden files. They are **unencrypted** and store full copies of changed files. They skip unchanged contents and retain versions until you delete them, even after you stop a schedule. Allow enough space. Disabling **Settings → Browsing → Record recents and file history** pauses scheduled jobs, pre-replace protection and auto-clean. Manual snapshots still work.
 
 ### File History
 

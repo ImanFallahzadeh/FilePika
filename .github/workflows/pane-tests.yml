@@ -1,0 +1,34 @@
+name: Multi-pane and visual diff tests
+on:
+  push:
+    paths:
+      - "crates/filepika/src/panes.rs"
+      - "crates/filepika/src/panes/session/**"
+      - "crates/filepika/src/panes/commands/diff.rs"
+      - "crates/filepika/src/panes/commands/compare.rs"
+      - "crates/filepika/src/panes/session.rs"
+      - "crates/filepika-core/src/operations/sync.rs"
+      - ".github/workflows/pane-tests.yml"
+permissions:
+  contents: read
+jobs:
+  panes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Test pane layouts, folder sync and visual diff
+        run: |
+          cargo test --locked -p filepika -- panes::session panes::tests commands::compare commands::diff
+          cargo test --locked -p filepika-core operations::sync

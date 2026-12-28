@@ -8,6 +8,7 @@ pub(super) enum PaneEvent {
     ThisPc,
     InstantSearch,
     FileHistory,
+    Recovery,
     Automation,
     Smart(String),
     Archive(PathBuf),
@@ -15,6 +16,8 @@ pub(super) enum PaneEvent {
     Share(Option<Vec<PathBuf>>),
     Settings,
     Toggle,
+    Quad,
+    Previous,
     Switch,
     OpenOther(PathBuf),
     Menu(Point<Pixels>),
@@ -37,6 +40,7 @@ pub(super) struct Workspace {
     panes: Vec<Entity<Browser>>,
     active: usize,
     split: bool,
+    quad: bool,
     dashboard: bool,
 }
 
@@ -50,10 +54,13 @@ impl Workspace {
             panes: Vec::new(),
             active: 0,
             split: false,
+            quad: false,
             dashboard: false,
         };
         workspace.add_pane(path, window, cx);
         workspace.setup_background(window, cx);
+        #[cfg(not(test))]
+        workspace.schedule_backups(cx);
         if crate::updater::official() {
             workspace.schedule_updates(cx);
         }
@@ -86,6 +93,7 @@ impl Workspace {
         };
         match event {
             PaneEvent::Smart(query) => self.open_smart(query.clone(), cx),
+            PaneEvent::Recovery => self.open_recovery(false, cx),
             PaneEvent::FileHistory => self.open_activity(cx),
             PaneEvent::Automation => self.open_rules(cx),
             PaneEvent::InstantSearch => self.open_instant(cx),
@@ -116,92 +124,147 @@ impl Workspace {
             } => {
                 self.drop_files(paths, destination, *moving, cx);
             }
-            PaneEvent::Switch if self.split => self.focus_pane(1 - index, window, cx),
-            PaneEvent::Switch => (),
-            PaneEvent::Toggle | PaneEvent::OpenOther(_) => {
-                let destination = match event {
-                    PaneEvent::OpenOther(path) => Some(path.clone()),
-                    _ => None,
-                };
-                self.split = destination.is_some() || !self.split;
-                let target = if destination.is_some() {
-                    1 - index
+            PaneEvent::Switch | PaneEvent::Previous if self.split => {
+                let visible = self.visible_panes();
+                let step = if matches!(event, PaneEvent::Previous) {
+                    visible.len() - 1
                 } else {
-                    index
+                    1
                 };
-
-                if self.panes.len() == 1 {
-                    let path = destination
-                        .unwrap_or_else(|| source.read(cx).current().history.current().to_owned());
-                    self.add_pane(path, window, cx);
-                } else if let Some(path) = destination {
-                    self.panes[target].update(cx, |b, cx| b.visit(path, cx));
+                self.focus_pane(
+                    visible.start + (index - visible.start + step) % visible.len(),
+                    window,
+                    cx,
+                );
+            }
+            PaneEvent::Switch | PaneEvent::Previous => (),
+            PaneEvent::Quad | PaneEvent::Toggle | PaneEvent::OpenOther(_) => {
+                let mut target = index;
+                match event {
+                    PaneEvent::Quad => {
+                        self.quad = !(self.split && self.quad);
+                        self.split = true;
+                    }
+                    PaneEvent::OpenOther(_) => {
+                        self.split = true;
+                        target = index ^ 1;
+                    }
+                    _ => self.split = !self.split,
+                }
+                let path = source.read(cx).current().history.current().to_owned();
+                let count = if self.quad { 4 } else { 2 };
+                while self.panes.len() < count {
+                    self.add_pane(path.clone(), window, cx);
+                }
+                if let PaneEvent::OpenOther(path) = event {
+                    self.panes[target].update(cx, |b, cx| b.visit(path.clone(), cx));
                 }
                 for pane in &self.panes {
                     pane.update(cx, |b, cx| {
                         b.split = self.split;
-
-                        cx.notify()
+                        cx.notify();
                     });
                 }
                 self.focus_pane(target, window, cx);
             }
         }
     }
-}
-impl Workspace {
+
+    fn visible_panes(&self) -> std::ops::Range<usize> {
+        if !self.split {
+            self.active..self.active + 1
+        } else if self.quad {
+            0..4
+        } else {
+            let first = self.active & !1;
+            first..first + 2
+        }
+    }
+
     fn content(&self, cx: &mut Context<Self>) -> Div {
         let active = &self.panes[self.active];
-        let palette = cx.global::<Settings>().palette();
-        let mut root = div()
+        let t = cx.global::<Settings>().palette();
+        let root = div()
             .flex_1()
             .min_h_0()
             .w_full()
             .flex()
             .text_sm()
-            .bg(rgb(palette.canvas))
-            .text_color(rgb(palette.text));
+            .bg(rgb(t.canvas))
+            .text_color(rgb(t.text));
         if !self.split {
             return root.child(active.clone());
         }
-        root = root.child(active.update(cx, |b, cx| b.sidebar(palette, cx)));
-        for (i, pane) in self.panes.iter().enumerate() {
-            let focused = i == self.active;
-            root = root.child(
-                div()
+        let mut grid = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .gap(px(1.))
+            .bg(rgb(t.line));
+        for first in self.visible_panes().step_by(2) {
+            let mut row = div().flex().flex_1().min_h_0().w_full().gap(px(1.));
+            for i in first..first + 2 {
+                let focused = i == self.active;
+                let mut cell = div()
                     .id(("pane", i))
                     .debug_selector(|| format!("pane-{i}"))
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_w_0()
                     .h_full()
                     .overflow_hidden()
+                    .bg(rgb(t.canvas))
                     .border_t_2()
-                    .border_color(rgb(if focused {
-                        palette.accent
-                    } else {
-                        palette.line
-                    }))
+                    .border_color(rgb(if focused { t.accent } else { t.line }))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |s, _, window, cx| {
+                        cx.listener(move |s, _, w, cx| {
                             if s.active != i {
-                                s.focus_pane(i, window, cx);
+                                s.focus_pane(i, w, cx);
                             }
                         }),
-                    )
-                    .child(pane.clone()),
-            );
-            if i == 0 {
-                root = root.child(
-                    div()
-                        .w(px(1.))
-                        .h_full()
-                        .flex_shrink_0()
-                        .bg(rgb(palette.line)),
-                );
+                    );
+                if self.quad {
+                    let path = self.panes[i]
+                        .read(cx)
+                        .current()
+                        .history
+                        .current()
+                        .display()
+                        .to_string();
+                    cell = cell.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_2()
+                            .h(px(22.))
+                            .flex_shrink_0()
+                            .text_xs()
+                            .bg(rgb(if focused { t.active } else { t.surface }))
+                            .child(
+                                div()
+                                    .text_color(rgb(t.accent))
+                                    .child(format!("Pane {}", i + 1)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .truncate()
+                                    .text_color(rgb(t.muted))
+                                    .child(path),
+                            ),
+                    );
+                }
+                row = row.child(cell.child(div().flex_1().min_h_0().child(self.panes[i].clone())));
             }
+            grid = grid.child(row);
         }
-        root
+        root.child(active.update(cx, |b, cx| b.sidebar(t, cx)))
+            .child(grid)
     }
 }
 impl Render for Workspace {

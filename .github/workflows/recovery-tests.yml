@@ -1,0 +1,35 @@
+name: Recovery Center tests
+on:
+  push:
+    paths:
+      - "crates/filepika/src/recovery.rs"
+      - "crates/filepika/src/recovery/**"
+      - "crates/filepika/src/panes/commands/restore.rs"
+      - "crates/filepika/src/panes/commands/conflict.rs"
+      - ".github/workflows/recovery-tests.yml"
+permissions:
+  contents: read
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Check production scheduler
+        run: cargo check --locked -p filepika
+      - name: Test versioning, schedules, retention and restore
+        run: cargo test --locked -p filepika -- recovery commands::restore commands::conflict
+      - name: Restore an isolated temporary file from the system trash
+        if: runner.os != 'macOS'
+        run: cargo test --locked -p filepika native_bin_roundtrip -- --ignored
