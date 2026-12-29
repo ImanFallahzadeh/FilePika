@@ -1,6 +1,7 @@
 pub mod analysis;
 pub mod archive;
 pub mod automation;
+pub mod cleanup;
 pub mod conflict;
 pub mod encryption;
 pub mod network;

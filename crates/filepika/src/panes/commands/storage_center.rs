@@ -461,6 +461,16 @@ impl Panel {
                     .font_weight(FontWeight::BOLD)
                     .child("Storage Center"),
             )
+            .when(self.job.is_none(), |row| {
+                row.child(
+                    button("storage-cleanup", "Smart Cleanup", t).on_click(cx.listener(
+                        |s, _, _, cx| {
+                            s.close_storage(cx);
+                            s.open_cleanup(cx);
+                        },
+                    )),
+                )
+            })
             .when(warnings > 0, |x| {
                 x.child(
                     div()

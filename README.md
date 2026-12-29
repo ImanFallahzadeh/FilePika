@@ -34,6 +34,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
 | **Find duplicates** | Press F8 to group files with matching contents, even under different names. |
+| **Review files for cleanup** | Press Shift+F8 to scan a folder, Downloads, temporary files or app caches before moving selected items to Trash. |
 | **Explore disk usage** | Press F9 for an interactive treemap and a list ranked by size. |
 | **Monitor storage** | Press Shift+F9 for live I/O graphs, drive health reports and disk benchmarks. |
 | **Personalize FilePika** | Open Settings with Ctrl+, to choose a theme, accent color, list spacing and new tab defaults. |
@@ -285,6 +286,23 @@ Results appear in batches and show relative locations. The scan respects the hid
 **Sort** by clicking Name, Type, Modified or Size in list or grid view. Click again to reverse the order. Folders stay first. Each tab keeps its own sort order. Size sorting uses file sizes and leaves folders ordered by name.
 
 **Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
+
+## Smart Cleanup · Shift+F8
+
+Open **Smart Cleanup** from Commands, Storage Center or the disk analysis tools. Choose a scope to run a read-only scan in the background. Age means time since the last modification. FilePika cannot tell when you last used a file.
+
+| Scan | Suggestions |
+| --- | --- |
+| This folder | Empty subfolders, temporary and partial downloads unchanged for 7 days, and files of at least 100 MiB unchanged for 90 days |
+| Downloads | The same checks plus downloads unchanged for at least 30 days |
+| Temp | Files unchanged for at least 7 days in the OS temporary directory |
+| App caches | Files unchanged for at least 30 days in recognized cache folders under Windows Local and Roaming AppData, macOS user Caches or the Linux user cache |
+
+**Stale cache** flags possible leftovers when the scan finds no newer file in the same top-level app folder for 180 days. This does not establish whether the app is installed. Close affected apps and review paths carefully. Hidden dot entries, links, reparse points, protected locations and unreadable items are excluded. Results are limited to 50,000 suggestions per scan root.
+
+Nothing starts selected. Filter by category, select individual rows or **Select filtered**, then choose **Review selection** to see all selected paths across filters. **Esc** goes back. **Move to Trash** checks items again and skips detected changes, including folders that now have contents. Cancel stops remaining operations. Completed moves clear FilePika undo and redo. Restore items from **Recovery Center** where supported or use system Trash.
+
+The report shows logical bytes moved, skipped items and unprocessed items. Moving files to Trash may leave available disk space unchanged. Smart Cleanup never empties Trash. Existing Recovery Center retention settings still apply.
 
 ## Storage Center · Shift+F9
 

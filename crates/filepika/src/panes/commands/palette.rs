@@ -31,6 +31,7 @@ enum PaletteAction {
     Activity,
     Recovery,
     Storage,
+    Cleanup,
     Plugins,
     Encryption,
     Automation,
@@ -131,6 +132,11 @@ impl Workspace {
             "Storage Center · Drive health, live performance and disk benchmark",
             "Shift+F9",
             Storage,
+        );
+        add(
+            "Smart Cleanup · Temporary files, caches and old downloads",
+            "Shift+F8",
+            Cleanup,
         );
         add("File history", "", Activity);
         add("Automation rules", "", Automation);
@@ -239,6 +245,7 @@ impl Workspace {
             Encryption => self.open_encryption(cx),
             Recovery => self.open_recovery(false, cx),
             Storage => self.open_storage(cx),
+            Cleanup => self.open_cleanup(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
             QuickLook => self.quick_open(cx),

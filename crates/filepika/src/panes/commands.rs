@@ -6,6 +6,7 @@ mod rules;
 use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
+mod cleanup;
 mod compare;
 mod conflict;
 mod console;
@@ -53,6 +54,7 @@ pub(super) struct Operations {
     activity: Option<Prompt>,
     recovery: Option<restore::Panel>,
     storage: Option<storage_center::Panel>,
+    cleanup: Option<cleanup::Panel>,
     rules: Option<rules::Panel>,
     watches: Vec<rules::ActiveRule>,
     instant: instant::Search,
@@ -233,6 +235,13 @@ impl Workspace {
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
+            return;
+        }
+        if self.ops.cleanup.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" && !e.is_held {
+                self.close_cleanup(cx);
+            }
             return;
         }
         if self.ops.storage.is_some() {
@@ -511,6 +520,13 @@ impl Workspace {
             }
             return;
         }
+        if !primary && k.modifiers.shift && k.key == "f8" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_cleanup(cx);
+            }
+            return;
+        }
         if !primary && k.modifiers.shift && k.key == "f9" {
             cx.stop_propagation();
             if !e.is_held {
@@ -781,6 +797,7 @@ impl Workspace {
             || self.ops.quick.is_some()
             || self.ops.recovery.is_some()
             || self.ops.storage.is_some()
+            || self.ops.cleanup.is_some()
             || self.ops.activity.is_some()
             || self.ops.rules.is_some()
             || self.ops.organize.is_some()
@@ -1610,6 +1627,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(panel) = &self.ops.cleanup {
+            return Some(panel.card(t, cx));
         }
         if let Some(panel) = &self.ops.storage {
             return Some(panel.card(t, cx));

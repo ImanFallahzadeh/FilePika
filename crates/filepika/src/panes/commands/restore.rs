@@ -74,6 +74,7 @@ impl Workspace {
                 let Ok(enabled) = this.read_with(cx, |s, cx| {
                     !cx.global::<Settings>().private
                         && s.ops.running.is_none()
+                        && s.ops.cleanup.is_none()
                         && !s.ops.recovery.as_ref().is_some_and(|p| p.busy)
                 }) else {
                     break;

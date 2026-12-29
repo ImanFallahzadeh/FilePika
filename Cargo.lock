@@ -2269,6 +2269,7 @@ dependencies = [
  "age",
  "flate2",
  "jiff 0.2.46",
+ "libc",
  "notify",
  "rar-reader",
  "renamore",

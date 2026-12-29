@@ -25,5 +25,8 @@ notify = "8.2.0"
 age = { version = "0.13", default-features = false }
 rhai = { version = "1.23", features = ["no_module"] }
 
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Ioctl", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Security"] }
