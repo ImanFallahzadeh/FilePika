@@ -89,6 +89,33 @@ fn bundle_git() {
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(bundled_smartctl)");
+    println!("cargo:rerun-if-env-changed=FILEPIKA_SMARTCTL_DIR");
+    println!("cargo:rerun-if-env-changed=FILEPIKA_RELEASE");
+    if let Some(dir) = std::env::var_os("FILEPIKA_SMARTCTL_DIR") {
+        let dir = std::path::absolute(dir).expect("absolute smartctl path");
+        let exe = if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
+            "smartctl.exe"
+        } else {
+            "smartctl"
+        };
+        for (key, name) in [
+            ("SMARTCTL", exe),
+            ("SMARTCTL_LICENSE", "smartmontools-COPYING"),
+        ] {
+            let file = dir.join(name);
+            assert!(
+                file.is_file() && file.metadata().unwrap().len() > 0,
+                "Missing {}",
+                file.display()
+            );
+            println!("cargo:rerun-if-changed={}", file.display());
+            println!("cargo:rustc-env=FILEPIKA_{key}={}", file.display());
+        }
+        println!("cargo:rustc-cfg=bundled_smartctl");
+    } else if std::env::var_os("FILEPIKA_RELEASE").is_some() {
+        panic!("Release builds require FILEPIKA_SMARTCTL_DIR");
+    }
     bundle_git();
     bundle_rclone();
     println!("cargo:rustc-check-cfg=cfg(bundled_media)");

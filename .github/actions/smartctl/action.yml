@@ -1,0 +1,23 @@
+name: Build smartctl
+description: Build the pinned smartmontools CLI for FilePika
+runs:
+  using: composite
+  steps:
+    - uses: msys2/setup-msys2@v2
+      if: runner.os == 'Windows'
+      with:
+        msystem: MINGW64
+        install: mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf make diffutils tar xz curl perl
+    - if: runner.os == 'Windows'
+      shell: msys2 {0}
+      run: bash packaging/build-smartctl.sh
+    - if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        if [[ "${TARGET:-}" == x86_64-apple-darwin ]]; then
+          arch -x86_64 /bin/bash packaging/build-smartctl.sh
+        else
+          bash packaging/build-smartctl.sh
+        fi
+    - shell: bash
+      run: echo "FILEPIKA_SMARTCTL_DIR=$GITHUB_WORKSPACE/target/smartctl" >> "$GITHUB_ENV"

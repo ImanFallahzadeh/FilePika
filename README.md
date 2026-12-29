@@ -35,6 +35,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
 | **Find duplicates** | Press F8 to group files with matching contents, even under different names. |
 | **Explore disk usage** | Press F9 for an interactive treemap and a list ranked by size. |
+| **Monitor storage** | Press Shift+F9 for live I/O graphs, drive health reports and disk benchmarks. |
 | **Personalize FilePika** | Open Settings with Ctrl+, to choose a theme, accent color, list spacing and new tab defaults. |
 
 > [!NOTE]
@@ -271,6 +272,15 @@ Results appear in batches and show relative locations. The scan respects the hid
 **Sort** by clicking Name, Type, Modified or Size in list or grid view. Click again to reverse the order. Folders stay first. Each tab keeps its own sort order. Size sorting uses file sizes and leaves folders ordered by name.
 
 **Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
+
+## Storage Center · Shift+F9
+
+Open **This PC → Storage Center** or find **Storage Center** in Commands on Windows, macOS and Linux.
+
+- **Live I/O** graphs the last 60 samples of read and write activity in MiB/s. Select a mounted volume to see its OS counters. Some volumes share device counters or expose no counters.
+- **Drive health** checks physical devices about once a minute while the panel is open. It uses Windows Storage, macOS diskutil or Linux sysfs. Standard and Media releases include `smartctl` 7.5 for SMART reports on Windows x64, Linux x64 and macOS (Apple Silicon and Intel). No separate installation is required. The release includes the smartmontools source, license and build script. Device support and permissions determine which temperatures, power-on hours, NVMe endurance estimates and media or sector errors appear. The same device can have both OS and SMART reports. Missing data gives no assurance of drive health.
+- **Benchmark** uses the displayed folder independently of the graph selection. Choose a writable local folder outside synced directories. **Run benchmark** creates a new temporary file (64, 256 or 1024 MiB), performs sequential 1 MiB writes and reads, then 1,024 random 4 KiB writes and reads each at queue depth one. Each write phase includes a flush. Direct mode requests OS cache bypass. Buffered mode can measure cache speed. Compare results using the same settings.
+- **Esc** cancels a running benchmark after the current I/O completes. FilePika removes the temporary file on normal completion and cancellation. **History** keeps the latest 20 completed runs locally unless private mode is enabled.
 
 ## Duplicate File Finder and Disk Usage Analyzer
 

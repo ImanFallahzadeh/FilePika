@@ -29,6 +29,7 @@ enum PaletteAction {
     QuickLook,
     Activity,
     Recovery,
+    Storage,
     Plugins,
     Encryption,
     Automation,
@@ -124,6 +125,11 @@ impl Workspace {
             "Recovery Center · Recycle Bin, versions & automatic backup",
             "F11",
             Recovery,
+        );
+        add(
+            "Storage Center · Drive health, live performance and disk benchmark",
+            "Shift+F9",
+            Storage,
         );
         add("File history", "", Activity);
         add("Automation rules", "", Automation);
@@ -230,6 +236,7 @@ impl Workspace {
             Plugins => self.open_plugins(cx),
             Encryption => self.open_encryption(cx),
             Recovery => self.open_recovery(false, cx),
+            Storage => self.open_storage(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
             QuickLook => self.quick_open(cx),

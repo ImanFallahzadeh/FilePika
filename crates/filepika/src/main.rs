@@ -14,6 +14,7 @@ mod media_tools;
 mod rclone;
 mod recovery;
 mod share;
+mod storage;
 mod updater;
 use filepika_core::operations::archive;
 #[derive(Default)]
@@ -486,6 +487,14 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-smartctl")) {
+        #[cfg(bundled_smartctl)]
+        if storage::health::check_bundle() {
+            return;
+        }
+        eprintln!("Bundled smartctl 7.5 unavailable");
+        std::process::exit(1);
+    }
     #[cfg(bundled_git)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-git")) {
         if let Err(error) = git::check() {

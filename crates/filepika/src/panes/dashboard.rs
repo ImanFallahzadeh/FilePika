@@ -119,68 +119,75 @@ impl Workspace {
                     ),
             );
         }
-        let card = div()
-            .w(px(620.))
-            .max_h(relative(0.9))
-            .p_5()
-            .shadow_lg()
-            .rounded_xl()
-            .bg(rgb(t.canvas))
-            .border_1()
-            .border_color(rgb(t.line))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
-                            .child("This PC"),
-                    )
-                    .child(
-                        control(t, "pc-refresh")
-                            .child(if browser.drive_scan.is_some() {
-                                "Refreshing…"
-                            } else {
-                                "Refresh"
-                            })
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.panes[s.active].update(cx, |b, cx| b.scan_drives(cx))
-                            })),
-                    )
-                    .child(control(t, "pc-close").child("Close").on_click(cx.listener(
-                        |s, _, _, cx| {
-                            s.dashboard = false;
-                            cx.notify();
-                        },
-                    ))),
-            )
-            .child(
-                div()
-                    .id("pc-scroll")
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(heading("Devices and drives"))
-                    .child(drives)
-                    .child(heading("Folders"))
-                    .child(folders)
-                    .child(heading("Network"))
-                    .child(
-                        control(t, "pc-network")
-                            .bg(rgb(t.surface))
-                            .child("Network drives and remote connections")
-                            .on_click(cx.listener(|s, _, _, cx| {
+        let card =
+            div()
+                .w(px(620.))
+                .max_h(relative(0.9))
+                .p_5()
+                .shadow_lg()
+                .rounded_xl()
+                .bg(rgb(t.canvas))
+                .border_1()
+                .border_color(rgb(t.line))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_shrink_0()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_xl()
+                                .font_weight(FontWeight::BOLD)
+                                .child("This PC"),
+                        )
+                        .child(control(t, "pc-storage").child("Storage Center").on_click(
+                            cx.listener(|s, _, _, cx| {
                                 s.dashboard = false;
-                                s.open_network(cx);
-                            })),
-                    ),
-            );
+                                s.open_storage(cx);
+                            }),
+                        ))
+                        .child(
+                            control(t, "pc-refresh")
+                                .child(if browser.drive_scan.is_some() {
+                                    "Refreshing…"
+                                } else {
+                                    "Refresh"
+                                })
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.panes[s.active].update(cx, |b, cx| b.scan_drives(cx))
+                                })),
+                        )
+                        .child(control(t, "pc-close").child("Close").on_click(cx.listener(
+                            |s, _, _, cx| {
+                                s.dashboard = false;
+                                cx.notify();
+                            },
+                        ))),
+                )
+                .child(
+                    div()
+                        .id("pc-scroll")
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(heading("Devices and drives"))
+                        .child(drives)
+                        .child(heading("Folders"))
+                        .child(folders)
+                        .child(heading("Network"))
+                        .child(
+                            control(t, "pc-network")
+                                .bg(rgb(t.surface))
+                                .child("Network drives and remote connections")
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.dashboard = false;
+                                    s.open_network(cx);
+                                })),
+                        ),
+                );
         div()
             .absolute()
             .inset_0()
