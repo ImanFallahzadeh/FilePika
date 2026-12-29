@@ -144,7 +144,9 @@ impl Extractor {
                 );
                 let gray = bitmap
                     .data_as_u8_slice()
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|p| ((p[0] as u16 + 2 * p[1] as u16 + p[2] as u16) / 4) as u8)
                     .collect();
                 let img = GrayImage::from_raw(bitmap.width().into(), bitmap.height().into(), gray)?;

@@ -97,7 +97,9 @@ fn offline_image_and_scanned_pdf() {
         bitmap.height().into(),
         bitmap
             .data_as_u8_slice()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| p[0])
             .collect(),
     )

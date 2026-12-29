@@ -28,7 +28,8 @@ fn writer(file: &Path) -> Result<Connection, String> {
         "PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS scope(root TEXT, skipped INTEGER);
     CREATE TABLE IF NOT EXISTS docs(path TEXT UNIQUE, bytes INTEGER, stamp TEXT);
-    CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(words,tokenize='unicode61');",
+    CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(words,tokenize='unicode61');
+    INSERT INTO body(body,rank) VALUES('secure-delete',1);",
     )
     .map_err(|e| e.to_string())?;
     Ok(db)
@@ -180,7 +181,7 @@ pub fn find(file: &Path, text: &str, cancel: Arc<Control>) -> Result<Results, St
     }
     let mut stmt = tx
         .prepare(
-            "SELECT path,bytes,snippet(body,0,char(1),char(2),' … ',18)
+            "SELECT path,bytes,substr(snippet(body,0,char(1),char(2),' … ',18),1,512)
     FROM body JOIN docs ON docs.rowid=body.rowid WHERE body MATCH ? ORDER BY rank LIMIT ?",
         )
         .map_err(|e| e.to_string())?;

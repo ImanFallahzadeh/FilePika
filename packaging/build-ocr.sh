@@ -2,8 +2,8 @@
 # Build a self-contained OCR CLI. FilePika passes raw PGM pixels, so no
 # additional codecs, network loaders, GUI libraries or config files are needed.
 set -euo pipefail
-mkdir -p target/ocr
-cd target/ocr
+mkdir -p "${OCR_OUTPUT:-target/ocr}"
+cd "${OCR_OUTPUT:-target/ocr}"
 fetch() {
   curl --retry 3 -fsSL "$2" -o "$1"
   if command -v sha256sum >/dev/null; then
@@ -29,7 +29,8 @@ case "$(uname -s)" in
   Darwin)
     cpu=$(uname -m)
     if [[ "${TARGET:-}" == x86_64-apple-darwin ]]; then cpu=x86_64; fi
-    flags+=("-DCMAKE_OSX_ARCHITECTURES=$cpu") ;;
+    # Tesseract also selects SIMD sources based on CMake's host processor.
+    flags+=("-DCMAKE_OSX_ARCHITECTURES=$cpu" "-DCMAKE_APPLE_SILICON_PROCESSOR=$cpu") ;;
   Linux) flags+=("-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc") ;;
   *) exit 1 ;;
 esac

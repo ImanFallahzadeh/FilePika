@@ -140,7 +140,9 @@ impl Workspace {
         search.error = None;
         let contents = search.contents;
         if contents && cx.global::<Settings>().private {
-            search.error = Some("Content search is disabled in private mode.".into());
+            search.error = Some(
+                "Content search is paused while Record recents and file history is off.".into(),
+            );
             cx.notify();
             return;
         }
@@ -365,9 +367,19 @@ impl Workspace {
         .detach();
     }
 
+    pub(in crate::panes) fn pause_contents(&mut self) {
+        let state = &mut self.ops.instant;
+        if let Some(token) = &state.content_job {
+            token.cancel();
+        }
+        if state.contents {
+            state.close();
+        }
+    }
+
     fn index_contents(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
         let state = &mut self.ops.instant;
-        if state.content_job.is_some() || cx.global::<Settings>().private {
+        if state.content_job.is_some() || (root.is_some() && cx.global::<Settings>().private) {
             return;
         }
         let control = Arc::new(Control::default());
@@ -375,7 +387,7 @@ impl Workspace {
         state.content_status = if root.is_some() {
             "Reading documents…"
         } else {
-            "Clearing… "
+            "Clearing…"
         }
         .into();
         let file = state.file();
@@ -517,8 +529,9 @@ impl Workspace {
                     button("cancel-contents", "Cancel", t)
                         .on_click(cx.listener(move |_, _, _, _| job.cancel())),
                 );
-            } else if !cx.global::<Settings>().private {
-                if archive_source(&current, cx).is_none() {
+            } else {
+                let enabled = !cx.global::<Settings>().private;
+                if enabled && archive_source(&current, cx).is_none() {
                     actions = actions.child(
                         button("index-contents", "Index this folder + OCR", t)
                             .bg(rgb(t.active))
@@ -527,7 +540,7 @@ impl Workspace {
                             })),
                     );
                 }
-                if let Some(root) = s.content_root.clone() {
+                if enabled && let Some(root) = s.content_root.clone() {
                     actions =
                         actions.child(button("refresh-contents", "Refresh · F5", t).on_click(
                             cx.listener(move |s, _, _, cx| {
@@ -678,6 +691,25 @@ impl Workspace {
         if s.query.is_some() && s.results.is_none() {
             caption = "Searching…".into();
         }
+        let tabs = div().flex().gap_1().text_sm().children(
+            [
+                ("search-names", "Names", false),
+                ("search-contents", "Contents + OCR", true),
+            ]
+            .map(|(id, label, contents)| {
+                button(id, label, t)
+                    .when(s.contents == contents, |b| b.bg(rgb(t.active)))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.ops.instant.contents = contents;
+                        s.run_instant(cx);
+                    }))
+            }),
+        );
+        let hint = if s.contents {
+            "All words · English + Persian OCR · Indexing replaces the local unencrypted text cache."
+        } else {
+            "Name   tag:work   ext:pdf   path:work   size:>1mb   after:2026-01-01   before:2027-01-01"
+        };
         let card = div()
             .w(px(640.))
             .max_h(relative(0.96))
@@ -699,7 +731,11 @@ impl Workspace {
                             .flex_1()
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
-                            .child(if s.contents{"Full-text search & OCR"}else{"Instant Search"}),
+                            .child(if s.contents {
+                                "Full-text search & OCR"
+                            } else {
+                                "Instant Search"
+                            }),
                     )
                     .child(
                         div()
@@ -707,7 +743,11 @@ impl Workspace {
                             .truncate()
                             .text_xs()
                             .text_color(rgb(t.muted))
-                            .child(if s.contents{s.content_status.clone()}else{s.status.clone()}),
+                            .child(if s.contents {
+                                s.content_status.clone()
+                            } else {
+                                s.status.clone()
+                            }),
                     )
                     .child(button("close-instant", "Close", t).on_click(cx.listener(
                         |s, _, _, cx| {
@@ -716,13 +756,9 @@ impl Workspace {
                         },
                     ))),
             )
-            .child(div().flex().gap_1().text_sm()
-                .child(button("search-names","Names",t).when(!s.contents,|b|b.bg(rgb(t.active))).on_click(cx.listener(|s,_,_,cx|{s.ops.instant.contents=false;s.run_instant(cx);})))
-                .child(button("search-contents","Contents + OCR",t).when(s.contents,|b|b.bg(rgb(t.active))).on_click(cx.listener(|s,_,_,cx|{s.ops.instant.contents=true;s.run_instant(cx);}))))
+            .child(tabs)
             .child(input.input(t))
-            .child(div().text_xs().text_color(rgb(t.muted)).child(
-                if s.contents {"All words · English + Persian OCR · Indexing replaces the local unencrypted text cache."}else{"Name   tag:work   ext:pdf   path:work   size:>1mb   after:2026-01-01   before:2027-01-01"},
-            ))
+            .child(div().text_xs().text_color(rgb(t.muted)).child(hint))
             .child(actions)
             .child(
                 div()

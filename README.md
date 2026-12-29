@@ -253,6 +253,19 @@ After indexing, FilePika watches the selected locations while the app runs. Wind
 
 Try `invoice path:work ext:pdf size:>1mb after:2026-01-01`. Name fragments and paths are case-insensitive. Results show up to 200 matches. Use the arrow keys or mouse wheel to select, **Enter** to open, **Ctrl+Enter** to open the containing folder, and **Esc** to close.
 
+### Full-text search and offline OCR
+
+1. Open a folder and press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS). Choose **Contents + OCR** or open **Full-text search & OCR** from Commands.
+2. Choose **Index this folder + OCR**. The scan runs in the background and skips hidden entries and links. You can close the panel during the scan. Cancellation preserves the previous index.
+3. Enter words from a document or screenshot. Each word matches a prefix and all words must match. Results show up to 200 ranked files with highlighted excerpts. **Enter** opens a file. **Ctrl+Enter** opens its folder.
+4. Press **F5** to refresh after changes. FilePika reuses text for unchanged paths with matching size and modification time. Indexing another folder replaces the content search scope. Name search and its live watchers are independent.
+
+Supported formats include UTF-8 text, Markdown, source code, CSV, DOCX body text, XLSX worksheet values, and PDFs. Pages without extractable alphanumeric text use OCR. Image OCR reads PNG, JPEG, BMP, WebP, TIFF and GIF (first frame). Recognition quality depends on the scan. Limits are 1 MiB for plain text, 32 MiB for other inputs, 24 megapixels for images, the first 100 PDF pages and up to 1 MiB of extracted text per file. Protected, unsupported or unreadable files may be skipped.
+
+**Privacy.** Index only trusted folders. FilePika saves extracted text and file paths in an unencrypted local SQLite database. **Clear content index** removes the indexed content. Turning off **Record recents and file history** pauses content indexing and search without clearing the database.
+
+Both Standard and Media releases bundle Tesseract 5.5.1, Leptonica 1.85.0 and English and Persian models. No OCR installation or runtime model download is required. For development, run `bash packaging/build-ocr.sh` from the repository root with CMake, Node.js and a C++ toolchain (Git Bash and Visual Studio on Windows). Set `FILEPIKA_OCR_DIR` to the absolute path of `target/ocr` before building. Run FilePika with `--check-ocr` to test the embedded engine. Development builds without this variable still index native text. See [the build script](packaging/build-ocr.sh) for source URLs and SHA-256 checksums. Releases include `OCR-licenses.tar.gz`.
+
 ## Search, sorting and properties
 
 Type to filter the open folder. For a deeper search, click **Search** or press **Ctrl+F** and type a filename or filters. **Esc** stops the search and returns to the original folder. In search mode Ctrl+V pastes query text. Use the toolbar for file paste.
