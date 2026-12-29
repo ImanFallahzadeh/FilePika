@@ -21,6 +21,7 @@ mod properties;
 mod queue;
 mod quick;
 mod sharing;
+mod storage_center;
 mod studio;
 mod terminal;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
@@ -51,6 +52,7 @@ pub(super) struct Operations {
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
     recovery: Option<restore::Panel>,
+    storage: Option<storage_center::Panel>,
     rules: Option<rules::Panel>,
     watches: Vec<rules::ActiveRule>,
     instant: instant::Search,
@@ -231,6 +233,13 @@ impl Workspace {
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
+            return;
+        }
+        if self.ops.storage.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" && !e.is_held {
+                self.close_storage(cx);
+            }
             return;
         }
         if self.ops.recovery.is_some() && self.ops.diff.is_none() {
@@ -502,6 +511,13 @@ impl Workspace {
             }
             return;
         }
+        if !primary && k.modifiers.shift && k.key == "f9" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_storage(cx);
+            }
+            return;
+        }
         if !primary && matches!(k.key.as_str(), "f8" | "f9") {
             cx.stop_propagation();
             if !e.is_held {
@@ -764,6 +780,7 @@ impl Workspace {
             || self.ops.plugins.is_some()
             || self.ops.quick.is_some()
             || self.ops.recovery.is_some()
+            || self.ops.storage.is_some()
             || self.ops.activity.is_some()
             || self.ops.rules.is_some()
             || self.ops.organize.is_some()
@@ -1593,6 +1610,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(panel) = &self.ops.storage {
+            return Some(panel.card(t, cx));
         }
         if let Some(panel) = &self.ops.studio {
             return Some(panel.card(t, cx));

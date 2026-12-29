@@ -2215,6 +2215,7 @@ dependencies = [
  "async-channel",
  "base64 0.22.1",
  "dirs",
+ "dunce",
  "embed-resource",
  "filepika-core",
  "flate2",
@@ -2225,6 +2226,7 @@ dependencies = [
  "if-addrs",
  "image",
  "jiff 0.2.46",
+ "libc",
  "lopdf",
  "mdns-sd",
  "open",
@@ -2243,7 +2245,7 @@ dependencies = [
  "sha2 0.11.3",
  "similar",
  "syntect",
- "sysinfo",
+ "sysinfo 0.38.4",
  "tar",
  "tempfile",
  "trash",
@@ -5180,6 +5182,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-io-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
+]
+
+[[package]]
 name = "objc2-io-surface"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7612,6 +7624,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysinfo"
+version = "0.38.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92ab6a2f8bfe508deb3c6406578252e491d299cbbf3bc0529ecc3313aee4a52f"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "taffy"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9883,7 +9907,7 @@ dependencies = [
  "anyhow",
  "log",
  "rand 0.8.8",
- "sysinfo",
+ "sysinfo 0.31.4",
  "windows 0.61.3",
  "windows-capture",
  "x11",

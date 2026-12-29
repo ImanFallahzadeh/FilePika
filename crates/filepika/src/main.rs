@@ -14,6 +14,7 @@ mod media_tools;
 mod rclone;
 mod recovery;
 mod share;
+mod storage;
 mod updater;
 use filepika_core::operations::archive;
 #[derive(Default)]

@@ -1,0 +1,30 @@
+name: Storage Center tests
+on:
+  push:
+    paths:
+      - "crates/filepika/src/storage.rs"
+      - "crates/filepika/src/storage/**"
+      - "crates/filepika/src/panes/commands/storage_center.rs"
+      - "crates/filepika/src/panes/dashboard.rs"
+      - ".github/workflows/storage-tests.yml"
+permissions:
+  contents: read
+jobs:
+  storage:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Test storage monitoring and benchmarks
+        run: cargo test --locked -p filepika -- storage panes::dashboard drives::
