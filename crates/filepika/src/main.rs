@@ -6,6 +6,7 @@ use filepika_core::{
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
+mod content;
 mod conversion;
 mod drives;
 mod git;
@@ -487,6 +488,13 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-ocr")) {
+        if crate::content::check_bundle() {
+            return;
+        }
+        eprintln!("Bundled OCR failed");
+        std::process::exit(1);
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-smartctl")) {
         #[cfg(bundled_smartctl)]
         if storage::health::check_bundle() {

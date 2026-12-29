@@ -25,3 +25,15 @@ jobs:
       - name: Compile OCR and load both models
         shell: bash
         run: bash packaging/build-ocr.sh
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Test indexed text and embedded OCR
+        env:
+          FILEPIKA_OCR_DIR: ${{ github.workspace }}/target/ocr
+        shell: bash
+        run: |
+          cargo test --locked -p filepika-core search::instant::content
+          cargo test --locked -p filepika -- content panes::commands::instant
