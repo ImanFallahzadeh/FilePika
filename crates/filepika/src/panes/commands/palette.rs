@@ -26,6 +26,7 @@ enum PaletteAction {
     Hidden,
     Search,
     InstantSearch,
+    ContentSearch,
     QuickLook,
     Activity,
     Recovery,
@@ -166,6 +167,7 @@ impl Workspace {
             "Ctrl+Shift+F",
             InstantSearch,
         );
+        add("Full-text search & OCR", "", ContentSearch);
         if count > 0 {
             add("Quick Look", "Space", QuickLook);
         }
@@ -241,6 +243,7 @@ impl Workspace {
             Automation => self.open_rules(cx),
             QuickLook => self.quick_open(cx),
             InstantSearch => self.open_instant(cx),
+            ContentSearch => self.open_contents(cx),
             Terminal(selected) => self.open_terminal(selected, cx),
             Console => self.show_console(cx),
             Layouts => self.open_layouts(cx),

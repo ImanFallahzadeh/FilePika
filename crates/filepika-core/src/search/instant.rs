@@ -1,4 +1,5 @@
 use super::{Query, walk_filtered};
+pub mod content;
 pub mod live;
 use crate::{Entry, operations::Control};
 use rusqlite::{Connection, OpenFlags, params};
@@ -13,6 +14,7 @@ pub const LIMIT: usize = 200;
 
 #[derive(Debug)]
 pub struct Hit {
+    pub snippet: Option<String>,
     pub path: PathBuf,
     pub folder: bool,
     pub size: Option<u64>,
@@ -306,6 +308,7 @@ pub fn find_tagged(
             }
         }
         result.hits.push(Hit {
+            snippet: None,
             path: e.path,
             folder: e.folder,
             size: e.size,

@@ -89,6 +89,34 @@ fn bundle_git() {
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(bundled_ocr)");
+    println!("cargo:rerun-if-env-changed=FILEPIKA_OCR_DIR");
+    if let Some(dir) = std::env::var_os("FILEPIKA_OCR_DIR") {
+        let dir = std::path::absolute(dir).expect("absolute OCR directory");
+        let exe = if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
+            "tesseract.exe"
+        } else {
+            "tesseract"
+        };
+        for (key, name) in [
+            ("TESSERACT", exe),
+            ("ENG", "eng.traineddata"),
+            ("FAS", "fas.traineddata"),
+            ("OCR_LICENSES", "OCR-licenses.tar.gz"),
+        ] {
+            let path = dir.join(name);
+            assert!(
+                path.is_file() && path.metadata().unwrap().len() > 0,
+                "Missing {}",
+                path.display()
+            );
+            println!("cargo:rerun-if-changed={}", path.display());
+            println!("cargo:rustc-env=FILEPIKA_{key}={}", path.display());
+        }
+        println!("cargo:rustc-cfg=bundled_ocr");
+    } else if std::env::var_os("FILEPIKA_RELEASE").is_some() {
+        panic!("Release builds require FILEPIKA_OCR_DIR");
+    }
     println!("cargo:rustc-check-cfg=cfg(bundled_smartctl)");
     println!("cargo:rerun-if-env-changed=FILEPIKA_SMARTCTL_DIR");
     println!("cargo:rerun-if-env-changed=FILEPIKA_RELEASE");

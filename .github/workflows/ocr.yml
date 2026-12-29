@@ -1,0 +1,45 @@
+name: Offline content search
+on:
+  push:
+    paths:
+      - "packaging/build-ocr.sh"
+      - ".github/workflows/ocr.yml"
+      - "crates/filepika/src/content*"
+      - "crates/filepika/src/content/**"
+      - "crates/filepika-core/src/search/instant/content.rs"
+      - "crates/filepika/src/panes/commands/instant.rs"
+permissions:
+  contents: read
+jobs:
+  search:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile OCR and load both models
+        shell: bash
+        run: bash packaging/build-ocr.sh
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
+      - name: Test indexed text and embedded OCR
+        env:
+          FILEPIKA_OCR_DIR: ${{ github.workspace }}/target/ocr
+        shell: bash
+        run: |
+          cargo test --locked -p filepika-core search::instant::content
+          cargo test --locked -p filepika -- content panes::commands::instant
+      - name: Verify Intel release build on Apple Silicon
+        if: matrix.os == 'macos-26'
+        env:
+          TARGET: x86_64-apple-darwin
+          OCR_OUTPUT: target/ocr-intel
+        run: bash packaging/build-ocr.sh

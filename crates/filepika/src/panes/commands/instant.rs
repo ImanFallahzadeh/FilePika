@@ -1,4 +1,5 @@
 use super::*;
+use filepika_core::search::instant::content;
 use filepika_core::search::instant::{
     self, Results,
     live::{Live, Monitor},
@@ -8,6 +9,10 @@ use std::time::Duration;
 
 #[derive(Default)]
 pub(super) struct Search {
+    contents: bool,
+    content_root: Option<PathBuf>,
+    content_job: Option<Arc<Control>>,
+    content_status: String,
     pub(super) visible: bool,
     input: Option<Prompt>,
     results: Option<Results>,
@@ -27,7 +32,10 @@ pub(super) struct Search {
 
 impl Drop for Search {
     fn drop(&mut self) {
-        for task in [&self.query, &self.indexing].into_iter().flatten() {
+        for task in [&self.query, &self.indexing, &self.content_job]
+            .into_iter()
+            .flatten()
+        {
             task.cancel();
         }
     }
@@ -63,6 +71,31 @@ impl Search {
     }
 }
 
+fn highlight(snippet: &str, t: Palette) -> StyledText {
+    let mut text = String::new();
+    let mut runs = vec![];
+    let mut start = None;
+    for ch in snippet.chars().take(512) {
+        match ch {
+            '\x01' => start = Some(text.len()),
+            '\x02' => {
+                if let Some(pos) = start.take() {
+                    runs.push((
+                        pos..text.len(),
+                        HighlightStyle {
+                            background_color: Some(rgba((t.blue << 8) | 0x55).into()),
+                            font_weight: Some(FontWeight::BOLD),
+                            ..Default::default()
+                        },
+                    ));
+                }
+            }
+            c => text.push(c),
+        }
+    }
+    StyledText::new(text).with_highlights(runs)
+}
+
 enum Scope {
     Local,
     Folder(PathBuf),
@@ -74,10 +107,19 @@ impl Workspace {
     pub(in crate::panes) fn open_instant(&mut self, cx: &mut Context<Self>) {
         self.open_smart(String::new(), cx);
     }
+    pub(super) fn open_contents(&mut self, cx: &mut Context<Self>) {
+        self.ops.menu = None;
+        let search = &mut self.ops.instant;
+        search.contents = true;
+        search.visible = true;
+        search.input = Some(field(String::new()));
+        self.run_instant(cx);
+    }
 
     pub(in crate::panes) fn open_smart(&mut self, query: String, cx: &mut Context<Self>) {
         self.ops.menu = None;
         let search = &mut self.ops.instant;
+        search.contents = false;
         search.visible = true;
         search.input = Some(field(query));
         self.run_instant(cx);
@@ -96,6 +138,14 @@ impl Workspace {
             old.cancel();
         }
         search.error = None;
+        let contents = search.contents;
+        if contents && cx.global::<Settings>().private {
+            search.error = Some(
+                "Content search is paused while Record recents and file history is off.".into(),
+            );
+            cx.notify();
+            return;
+        }
         let Some(input) = &search.input else { return };
         let text = input.text.clone();
         let tags = text
@@ -135,7 +185,13 @@ impl Workspace {
             let token = control.clone();
             let found = cx
                 .background_executor()
-                .spawn(async move { instant::find_tagged(&file?, &text, token, &tags) })
+                .spawn(async move {
+                    if contents {
+                        content::find(&file?.with_file_name("contents-v1.sqlite"), &text, token)
+                    } else {
+                        instant::find_tagged(&file?, &text, token, &tags)
+                    }
+                })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 if control.cancelled() {
@@ -155,6 +211,12 @@ impl Workspace {
                                 .iter()
                                 .position(|h| h.path == old.path)
                                 .unwrap_or_default();
+                        }
+                        if contents {
+                            state.content_root = results.roots.first().cloned();
+                            state.results = Some(results);
+                            cx.notify();
+                            return;
                         }
                         state.roots.clone_from(&results.roots);
                         state.results = Some(results);
@@ -209,7 +271,7 @@ impl Workspace {
         match message {
             Ok(backend) => {
                 state.status = format!("Live · {backend}");
-                if state.visible {
+                if state.visible && !state.contents {
                     if state.query.is_some() {
                         state.dirty = true;
                     } else {
@@ -296,13 +358,94 @@ impl Workspace {
                     }
                     Err(e) => state.status = e,
                 }
-                if s.ops.instant.visible {
+                if s.ops.instant.visible && !s.ops.instant.contents {
                     s.run_instant(cx);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    pub(in crate::panes) fn pause_contents(&mut self) {
+        let state = &mut self.ops.instant;
+        if let Some(token) = &state.content_job {
+            token.cancel();
+        }
+        if state.contents {
+            state.close();
+        }
+    }
+
+    fn index_contents(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let state = &mut self.ops.instant;
+        if state.content_job.is_some() || (root.is_some() && cx.global::<Settings>().private) {
+            return;
+        }
+        let control = Arc::new(Control::default());
+        state.content_job = Some(control.clone());
+        state.content_status = if root.is_some() {
+            "Reading documents…"
+        } else {
+            "Clearing…"
+        }
+        .into();
+        let file = state.file();
+        let (tx, rx) = async_channel::bounded(1);
+        let job = cx.background_spawn(async move {
+            let file = file?.with_file_name("contents-v1.sqlite");
+            let Some(root) = root else {
+                return content::clear(&file).map(|_| "Content index cleared".to_string());
+            };
+            let mut extractor = crate::content::Extractor::default();
+            content::rebuild(
+                &file,
+                &root,
+                &control,
+                |n| {
+                    let _ = tx.try_send(n);
+                },
+                |path| {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        extractor.extract(path, &control)
+                    }))
+                    .unwrap_or_default()
+                },
+            )?;
+            Ok(if extractor.failed {
+                "Some OCR pages failed or timed out"
+            } else {
+                "Ready · F5 to refresh"
+            }
+            .to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            while let Ok(count) = rx.recv().await {
+                if this
+                    .update(cx, |s, cx| {
+                        s.ops.instant.content_status = format!("Indexing · {count} documents");
+                        if s.ops.instant.visible && s.ops.instant.contents {
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let result = job.await;
+            let _ = this.update(cx, |s, cx| {
+                let state = &mut s.ops.instant;
+                state.content_job = None;
+                state.content_status = result.unwrap_or_else(|e| e);
+                if state.visible && state.contents {
+                    s.run_instant(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn use_hit(&mut self, index: usize, parent: bool, cx: &mut Context<Self>) {
@@ -336,6 +479,13 @@ impl Workspace {
         let k = &e.keystroke;
         match k.key.as_str() {
             "escape" => state.close(),
+            "f5" if state.contents => {
+                if !e.is_held
+                    && let Some(root) = state.content_root.clone()
+                {
+                    self.index_contents(Some(root), cx);
+                }
+            }
             "f5" if !e.is_held && !state.roots.is_empty() => {
                 let roots = state.roots.clone();
                 self.build_instant(Scope::Refresh(roots), cx);
@@ -372,7 +522,38 @@ impl Workspace {
             .current()
             .to_owned();
         let mut actions = div().flex().items_center().gap_1().text_xs();
-        if s.clearing {
+        if s.contents {
+            if let Some(job) = &s.content_job {
+                let job = job.clone();
+                actions = actions.child(
+                    button("cancel-contents", "Cancel", t)
+                        .on_click(cx.listener(move |_, _, _, _| job.cancel())),
+                );
+            } else {
+                let enabled = !cx.global::<Settings>().private;
+                if enabled && archive_source(&current, cx).is_none() {
+                    actions = actions.child(
+                        button("index-contents", "Index this folder + OCR", t)
+                            .bg(rgb(t.active))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.index_contents(Some(current.clone()), cx)
+                            })),
+                    );
+                }
+                if enabled && let Some(root) = s.content_root.clone() {
+                    actions =
+                        actions.child(button("refresh-contents", "Refresh · F5", t).on_click(
+                            cx.listener(move |s, _, _, cx| {
+                                s.index_contents(Some(root.clone()), cx)
+                            }),
+                        ));
+                }
+                actions = actions.child(
+                    button("clear-contents", "Clear content index", t)
+                        .on_click(cx.listener(|s, _, _, cx| s.index_contents(None, cx))),
+                );
+            }
+        } else if s.clearing {
             actions = actions.child("Removing cached names and paths…");
         } else if let Some(control) = &s.indexing {
             let token = control.clone();
@@ -407,7 +588,8 @@ impl Workspace {
             );
         }
         let input = s.input.as_ref().unwrap();
-        if !input.text.trim().is_empty()
+        if !s.contents
+            && !input.text.trim().is_empty()
             && s.error.is_none()
             && s.query.is_none()
             && !s.roots.is_empty()
@@ -433,7 +615,9 @@ impl Workspace {
         if let Some(r) = &s.results {
             let n = r.hits.len();
             if r.roots.is_empty() {
-                caption = if s.indexing.is_some() {
+                caption = if s.contents {
+                    "Select a folder to index its documents, images and scanned PDFs."
+                } else if s.indexing.is_some() {
                     "Results will appear when indexing finishes."
                 } else {
                     "Choose a scope above to build your first local index."
@@ -475,7 +659,7 @@ impl Workspace {
                             .gap_2()
                             .rounded_md()
                             .px_3()
-                            .h(px(46.))
+                            .h(px(if s.contents { 64. } else { 46. }))
                             .cursor_pointer()
                             .when(selected, |el| el.bg(rgb(t.active)))
                             .hover(move |el| el.bg(rgb(t.hover)))
@@ -490,7 +674,10 @@ impl Workspace {
                                             .text_xs()
                                             .text_color(rgb(t.muted))
                                             .child(path),
-                                    ),
+                                    )
+                                    .children(hit.snippet.as_deref().map(|snippet| {
+                                        div().truncate().text_sm().child(highlight(snippet, t))
+                                    })),
                             )
                             .child(div().text_xs().text_color(rgb(t.muted)).child(
                                 hit.size.map(view::bytes).unwrap_or_else(|| "Folder".into()),
@@ -504,6 +691,25 @@ impl Workspace {
         if s.query.is_some() && s.results.is_none() {
             caption = "Searching…".into();
         }
+        let tabs = div().flex().gap_1().text_sm().children(
+            [
+                ("search-names", "Names", false),
+                ("search-contents", "Contents + OCR", true),
+            ]
+            .map(|(id, label, contents)| {
+                button(id, label, t)
+                    .when(s.contents == contents, |b| b.bg(rgb(t.active)))
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.ops.instant.contents = contents;
+                        s.run_instant(cx);
+                    }))
+            }),
+        );
+        let hint = if s.contents {
+            "All words · English + Persian OCR · Indexing replaces the local unencrypted text cache."
+        } else {
+            "Name   tag:work   ext:pdf   path:work   size:>1mb   after:2026-01-01   before:2027-01-01"
+        };
         let card = div()
             .w(px(640.))
             .max_h(relative(0.96))
@@ -525,7 +731,11 @@ impl Workspace {
                             .flex_1()
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
-                            .child("Instant Search"),
+                            .child(if s.contents {
+                                "Full-text search & OCR"
+                            } else {
+                                "Instant Search"
+                            }),
                     )
                     .child(
                         div()
@@ -533,7 +743,11 @@ impl Workspace {
                             .truncate()
                             .text_xs()
                             .text_color(rgb(t.muted))
-                            .child(s.status.clone()),
+                            .child(if s.contents {
+                                s.content_status.clone()
+                            } else {
+                                s.status.clone()
+                            }),
                     )
                     .child(button("close-instant", "Close", t).on_click(cx.listener(
                         |s, _, _, cx| {
@@ -542,10 +756,9 @@ impl Workspace {
                         },
                     ))),
             )
+            .child(tabs)
             .child(input.input(t))
-            .child(div().text_xs().text_color(rgb(t.muted)).child(
-                "Name   tag:work   ext:pdf   path:work   size:>1mb   after:2026-01-01   before:2027-01-01",
-            ))
+            .child(div().text_xs().text_color(rgb(t.muted)).child(hint))
             .child(actions)
             .child(
                 div()
@@ -622,6 +835,40 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("smart-0").is_none());
         assert!(root.join("photo.jpg").exists());
+    }
+
+    #[gpui::test]
+    fn content_index_search_and_clear(cx: &mut TestAppContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("docs");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("note.txt"), "an unexpected lighthouse").unwrap();
+        let (ws, cx) = cx.add_window_view(|w, cx| Workspace::new(root.clone(), w, cx));
+        ws.update(cx, |s, _| {
+            s.ops.instant.cache = Some(tmp.path().join("cache/index.db"))
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-shift-f");
+        cx.run_until_parked();
+        for id in ["search-contents", "index-contents"] {
+            let pos = cx.debug_bounds(id).unwrap().center();
+            cx.simulate_click(pos, Modifiers::none());
+            cx.run_until_parked();
+        }
+        cx.simulate_keystrokes("l i g h t");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("instant-result-0").is_some());
+        ws.read_with(cx, |s, _| {
+            let state = &s.ops.instant;
+            assert!(state.roots.is_empty());
+            let hits = &state.results.as_ref().unwrap().hits;
+            assert_eq!(hits[0].path, root.join("note.txt"));
+            assert!(hits[0].snippet.as_ref().unwrap().contains("lighthouse"));
+        });
+        let pos = cx.debug_bounds("clear-contents").unwrap().center();
+        cx.simulate_click(pos, Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("instant-result-0").is_none());
     }
 
     #[gpui::test]

@@ -45,6 +45,7 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: debuginfo
       PLATFORM: ${{ matrix.name }}
       FILEPIKA_GIT_DIR: ${{ github.workspace }}/target/git-tools
+      FILEPIKA_OCR_DIR: ${{ github.workspace }}/target/ocr
       FILEPIKA_RCLONE_DIR: ${{ github.workspace }}/target/rclone
       TARGET: ${{ matrix.target }}
       VERSION: ${{ needs.version.outputs.number }}
@@ -100,6 +101,8 @@ jobs:
           archive="dugite-native-v2.56.1-43cd244-$platform.tar.gz"
           curl -fsSL --retry 3 "https://github.com/desktop/dugite-native/releases/download/v2.56.1-1/$archive" -o "target/git-tools/$archive"
       - uses: ./.github/actions/smartctl
+      - name: Build offline OCR with English and Persian models
+        run: bash packaging/build-ocr.sh
       - name: Compile
         env:
           FILEPIKA_RELEASE: ${{ needs.version.outputs.number }}
@@ -111,6 +114,7 @@ jobs:
             "target/$TARGET/release/filepika" --check-rclone
             "target/$TARGET/release/filepika" --check-git
             "target/$TARGET/release/filepika" --check-smartctl
+            "target/$TARGET/release/filepika" --check-ocr
           fi
           binary="target/$TARGET/release/filepika"
           case "$RUNNER_OS" in
@@ -146,6 +150,7 @@ jobs:
           Invoke-SetupStep "$dir\filepika.exe" --check-rclone
           Invoke-SetupStep "$dir\filepika.exe" --check-git
           Invoke-SetupStep "$dir\filepika.exe" --check-smartctl
+          Invoke-SetupStep "$dir\filepika.exe" --check-ocr
           if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
           if ((Get-ItemProperty $key).Publisher -ne 'Iman Fallahzadeh') { throw 'Incorrect publisher' }
           if (!(Test-Path "$dir\LICENSE")) { throw 'Missing MIT license' }
@@ -203,6 +208,7 @@ jobs:
             "$binary" --check-rclone
             "$binary" --check-git
             "$binary" --check-smartctl
+            "$binary" --check-ocr
           fi
           case "$RUNNER_OS" in
             Windows)
@@ -219,6 +225,7 @@ jobs:
               tar -czf out/FilePika-Linux-x64-Media.tar.gz FilePika
               cp packaging/Git-COPYING packaging/Dugite-LICENSE.md out/
               cp target/smartctl/smartmontools-7.5.tar.gz target/smartctl/smartmontools-COPYING packaging/build-smartctl.sh out/
+              cp target/ocr/OCR-licenses.tar.gz packaging/build-ocr.sh out/
               curl -fsSL --retry 3 https://github.com/git/git/archive/refs/tags/v2.56.1.tar.gz -o out/git-2.56.1.tar.gz
               curl -fsSL --retry 3 https://github.com/git-for-windows/git/archive/refs/tags/v2.56.1.windows.1.tar.gz -o out/git-2.56.1.windows.1.tar.gz
               curl -fsSL --retry 3 https://github.com/desktop/dugite-native/archive/refs/tags/v2.56.1-1.tar.gz -o out/dugite-native-2.56.1-1.tar.gz
@@ -233,6 +240,8 @@ jobs:
           $exe = 'out/FilePika-Windows-x64-Media.exe'
           $smart = Start-Process $exe -ArgumentList '--check-smartctl' -Wait -PassThru -WindowStyle Hidden
           if ($smart.ExitCode) { throw 'Embedded smartctl failed' }
+          $ocr = Start-Process $exe -ArgumentList '--check-ocr' -Wait -PassThru -WindowStyle Hidden
+          if ($ocr.ExitCode) { throw 'Embedded OCR failed' }
           $gitCheck = Start-Process $exe -ArgumentList '--check-git' -Wait -PassThru -WindowStyle Hidden
           if ($gitCheck.ExitCode) { throw 'Embedded Git failed' }
           $network = Start-Process $exe -ArgumentList '--check-rclone' -Wait -PassThru -WindowStyle Hidden
@@ -316,6 +325,7 @@ jobs:
                  FilePika-macOS-Apple-Silicon-Media.zip FilePika-macOS-Intel-Media.zip
                  Git-COPYING Dugite-LICENSE.md git-2.56.1.tar.gz git-2.56.1.windows.1.tar.gz dugite-native-2.56.1-1.tar.gz
                  smartmontools-7.5.tar.gz smartmontools-COPYING build-smartctl.sh
+                 OCR-licenses.tar.gz build-ocr.sh
                  ffmpeg-8.1.4.tar.xz FFmpeg-LICENSE.txt Media-codecs.tar.gz build-ffmpeg.sh
                  FilePika-update.json FilePika-update.json.sig)
           for file in "${files[@]}"; do test -s "$file"; done

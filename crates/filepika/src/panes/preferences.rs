@@ -44,6 +44,9 @@ impl Workspace {
     }
     fn save_preferences(&mut self, new: Settings, cx: &mut Context<Self>) {
         let result = new.apply(cx);
+        if cx.global::<Settings>().private {
+            self.pause_contents();
+        }
         if let Some(panel) = &mut self.preferences {
             panel.error = result
                 .err()
