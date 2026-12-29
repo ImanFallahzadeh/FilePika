@@ -210,6 +210,7 @@ impl Workspace {
                             || ops.recovery.is_some()
                             || ops.storage.is_some()
                             || ops.cleanup.is_some()
+                            || ops.gallery.is_some()
                             || ops.diff.is_some()
                             || ops.comparison.is_some()
                             || ops.network.is_some()

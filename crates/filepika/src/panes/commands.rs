@@ -13,6 +13,7 @@ mod console;
 mod developer;
 mod diff;
 mod encryption;
+mod gallery;
 mod instant;
 mod network;
 mod organize;
@@ -49,6 +50,7 @@ pub(super) struct Operations {
     studio: Option<studio::Panel>,
     share: Option<sharing::Panel>,
     quick: Option<quick::Look>,
+    gallery: Option<gallery::Panel>,
     encryption: Option<encryption::Dialog>,
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
@@ -278,6 +280,10 @@ impl Workspace {
             self.quick_key(e, cx);
             return;
         }
+        if self.ops.gallery.is_some() {
+            self.gallery_key(e, cx);
+            return;
+        }
         if self.ops.encryption.is_some() {
             self.encryption_key(e, cx);
             return;
@@ -498,6 +504,13 @@ impl Workspace {
                 }
                 return;
             }
+        }
+        if !primary && k.key == "f3" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_gallery(cx);
+            }
+            return;
         }
         if !primary && k.key == "f11" {
             cx.stop_propagation();
@@ -762,6 +775,7 @@ impl Workspace {
             || self.ops.studio.is_some()
             || self.ops.network.is_some()
             || self.ops.quick.is_some()
+            || self.ops.gallery.is_some()
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
             || self.ops.archive.is_some()
@@ -795,6 +809,7 @@ impl Workspace {
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
             || self.ops.quick.is_some()
+            || self.ops.gallery.is_some()
             || self.ops.recovery.is_some()
             || self.ops.storage.is_some()
             || self.ops.cleanup.is_some()
@@ -1648,6 +1663,9 @@ impl Workspace {
         }
         if let Some(look) = &self.ops.quick {
             return Some(look.card(t, cx));
+        }
+        if let Some(p) = &self.ops.gallery {
+            return Some(p.card(t, cx));
         }
         if let Some(d) = &self.ops.encryption {
             return Some(d.card(t, cx));

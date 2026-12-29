@@ -20,6 +20,10 @@ Storage Center reads local OS counters and device reports while open, using the 
 
 The JSON files are plain text and the SQLite cache is unencrypted. On Windows the configuration directory is under `%APPDATA%` and the local data and cache directories are under `%LOCALAPPDATA%`. To remove all records, close FilePika and delete the listed JSON files and the InstantSearch cache directory. The Windows uninstaller leaves user data and versioned update backups in place.
 
+### Photo & Media Manager
+
+Opening the gallery reads visible media files, photo thumbnails and EXIF fields, including GPS coordinates. Similarity analysis and map rendering run locally. FilePika keeps gallery data in memory and uses a bundled world map without sending coordinates to a map service. Edited JPEG copies may still contain GPS and other identifying metadata. A sync service may upload copies saved to a synced folder.
+
 ### Quick Look
 
 Quick Look reads the selected file on your device. Images, PDFs, audio and code are decoded in the application. For video, FilePika starts local FFprobe and FFmpeg processes with the selected path and receives decoded video and audio through pipes. Media extracts its bundled tools into a temporary directory in the user cache for each video preview and removes it on normal close. The path may be visible to other local process-monitoring tools. Quick Look does not save playback positions or edit source files.

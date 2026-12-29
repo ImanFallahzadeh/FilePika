@@ -5,6 +5,10 @@ on:
       - "crates/filepika/src/conversion.rs"
       - "crates/filepika/src/conversion/**"
       - "crates/filepika/src/panes/commands/studio.rs"
+      - "crates/filepika/src/panes/commands/gallery.rs"
+      - "crates/filepika/src/panes/commands/quick.rs"
+      - "crates/filepika/src/gallery.rs"
+      - "crates/filepika/assets/land-110m.json"
       - "crates/filepika/src/media_tools.rs"
       - "packaging/build-ffmpeg.sh"
       - ".github/workflows/conversion-tests.yml"
@@ -15,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -39,10 +43,10 @@ jobs:
       - name: Build media tools on Unix
         if: runner.os != 'Windows'
         run: bash packaging/build-ffmpeg.sh
-      - name: Test Studio using embedded FFmpeg and FFprobe
+      - name: Test gallery, Quick Look and Studio using embedded FFmpeg and FFprobe
         env:
           FILEPIKA_MEDIA_DIR: ${{ github.workspace }}/target/media
-        run: cargo test --locked -p filepika conversion
+        run: cargo test --locked -p filepika -- conversion gallery commands::quick commands::studio
   intel-media:
     runs-on: macos-15
     steps:

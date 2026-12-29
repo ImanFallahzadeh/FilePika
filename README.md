@@ -25,6 +25,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Browse side by side** | Press F6 for two panes or Shift+F6 for four. Compare folders with F7 and inspect file differences with Shift+F7. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Preview files** | Press Space for Quick Look, Ctrl+G for Grid or Alt+P for the preview panel. |
+| **Browse photos and media** | Press F3 to browse a gallery, compare similar photos, inspect EXIF and map geotagged photos offline. |
 | **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
 | **Folder tree** | Expand a drive or folder with its arrow. Click a folder to open it, or Ctrl-click (Cmd-click on macOS) to open a tab. |
 | **Workspaces and named tab groups** | Open **F12** or **Commands → Workspaces**. Save a layout or add a group of tabs to the current pane. |
@@ -118,6 +119,19 @@ Open **Network & Cloud → Cloud**, press **Ctrl+Shift+K** (**Cmd+Shift+K** on m
 Use **Open folder**, **Up**, **Refresh** or F5, and select files or folders for **Download** or **Upload**. Esc cancels a running request. Check for partial uploads after cancellation. Empty folders may not persist on object storage. The local F10 queue and its bandwidth controls do not apply to these transfers.
 
 FilePika lists supported profiles from the default rclone configuration. Environment-only remotes, single-letter names and configurations requiring an interactive password are unsupported. **Disconnect** closes the current view. Manage or remove profiles through `rclone config`.
+
+## Photo & Media Manager · F3
+
+Open a local folder and press **F3** or choose **Photo & Media Manager** in Commands. The gallery reads up to 1,000 visible media files in the current folder. Filter the folder first to narrow a large collection. Thumbnails appear as images load. Video and audio files have playback tiles.
+
+- **Gallery** shows photos with camera, lens, exposure, dimensions, capture time, description and GPS details when available. Use the arrow keys to browse. Press **Space** for Quick Look and **S** there for a slideshow. **Esc** returns to the gallery.
+- **Timeline** sorts newest first using capture time when available and the file modification time otherwise.
+- **Similar** groups possible matches by brightness patterns, average color and aspect ratio. Review the photos yourself. Grouping never deletes or changes files.
+- **Map** plots EXIF coordinates on an offline world map. Click a location or a thumbnail to select a photo. The background uses [Natural Earth 1:110m land](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/) from [version 5.1.2](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_land.geojson), quantized to a quarter degree.
+
+Select a JPEG and choose **Edit EXIF** to change artist, description and capture time. **Save copy** writes a new JPEG beside the original without overwriting existing files. It can retain location data. Reopen the gallery to see new copies. The gallery limits image decoding to files up to 64 MiB and 64 megapixels.
+
+Use **Ctrl+click** (**Cmd+click** on macOS) to toggle additional photos, or **Ctrl/Cmd+A** for the current view. Choose **Optimize selection** to open Conversion Studio with the selected images and adjust format, quality and size before export.
 
 ## File Conversion Studio
 

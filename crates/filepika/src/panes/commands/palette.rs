@@ -32,6 +32,7 @@ enum PaletteAction {
     Recovery,
     Storage,
     Cleanup,
+    Gallery,
     Plugins,
     Encryption,
     Automation,
@@ -110,6 +111,11 @@ impl Workspace {
             add("Open in Cursor", "", Editor(1));
             add("Open in Zed", "", Editor(2));
             add("Integrated terminal", "Ctrl+J", Console);
+            add(
+                "Photo & Media Manager · Gallery, timeline, similar images, EXIF and GPS map",
+                "F3",
+                Gallery,
+            );
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
             add("Open terminal here", "Ctrl+`", Terminal(false));
@@ -246,6 +252,7 @@ impl Workspace {
             Recovery => self.open_recovery(false, cx),
             Storage => self.open_storage(cx),
             Cleanup => self.open_cleanup(cx),
+            Gallery => self.open_gallery(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
             QuickLook => self.quick_open(cx),

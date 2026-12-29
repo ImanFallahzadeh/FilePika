@@ -22,7 +22,7 @@ pub(super) fn picture(path: &Path) -> bool {
             .unwrap_or("")
             .to_ascii_lowercase()
             .as_str(),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff"
     )
 }
 
@@ -89,6 +89,7 @@ fn scaled_picture(file: fs::File, meta: fs::Metadata, edge: u32, rotation: u8) -
             | image::ImageFormat::Gif
             | image::ImageFormat::WebP
             | image::ImageFormat::Bmp
+            | image::ImageFormat::Tiff
     ) {
         return None;
     }

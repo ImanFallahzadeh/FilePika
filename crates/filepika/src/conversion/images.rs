@@ -11,7 +11,7 @@ pub struct Preview {
     pub output: (u32, u32, u64),
 }
 
-fn read(path: &Path) -> io::Result<DynamicImage> {
+pub(crate) fn read(path: &Path) -> io::Result<DynamicImage> {
     let mut reader = ImageReader::open(path)?.with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(384 * 1024 * 1024);
