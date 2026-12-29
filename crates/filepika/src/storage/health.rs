@@ -260,7 +260,54 @@ fn smart(path: &str, v: &Value) -> Option<Device> {
     }
     (status.is_some() || !d.metrics.is_empty()).then_some(d)
 }
-fn smartctl() -> Option<PathBuf> {
+struct Smartctl {
+    exe: PathBuf,
+    #[cfg(bundled_smartctl)]
+    _dir: tempfile::TempDir,
+}
+
+#[cfg(bundled_smartctl)]
+fn smartctl() -> std::io::Result<Smartctl> {
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let cache = dirs::cache_dir()
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| std::io::Error::other("No user cache"))?
+        .join("FilePika");
+    std::fs::create_dir_all(&cache)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    builder.permissions(std::fs::Permissions::from_mode(0o700));
+    let dir = builder.prefix("smartctl-").tempdir_in(cache)?;
+    let exe = dir
+        .path()
+        .join(format!("smartctl{}", std::env::consts::EXE_SUFFIX));
+    let mut opts = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    opts.mode(0o700);
+    opts.write(true)
+        .create_new(true)
+        .open(&exe)?
+        .write_all(include_bytes!(env!("FILEPIKA_SMARTCTL")))?;
+    std::fs::write(
+        dir.path().join("COPYING"),
+        include_bytes!(env!("FILEPIKA_SMARTCTL_LICENSE")),
+    )?;
+    Ok(Smartctl { exe, _dir: dir })
+}
+
+#[cfg(bundled_smartctl)]
+pub fn check_bundle() -> bool {
+    let Ok(tool) = smartctl() else { return false };
+    let ok = output(&tool.exe, &["--version"], 10).is_some_and(|v| v.starts_with(b"smartctl 7.5 "));
+    let path = tool.exe.clone();
+    drop(tool);
+    ok && !path.exists()
+}
+
+#[cfg(not(bundled_smartctl))]
+fn smartctl() -> std::io::Result<Smartctl> {
     #[cfg(windows)]
     let paths = ["ProgramFiles", "ProgramFiles(x86)"]
         .into_iter()
@@ -276,15 +323,25 @@ fn smartctl() -> Option<PathBuf> {
     ]
     .into_iter()
     .map(PathBuf::from);
-    paths.into_iter().find(|p| p.is_absolute() && p.is_file())
+    paths
+        .into_iter()
+        .find(|p| p.is_absolute() && p.is_file())
+        .map(|exe| Smartctl { exe })
+        .ok_or_else(|| std::io::Error::other("No local smartctl"))
 }
 pub fn scan() -> Scan {
     let mut devices = native();
-    let mut note = "Detailed SMART data needs smartctl and device access.".to_string();
-    if let Some(exe) = smartctl() {
+    let mut note = if cfg!(bundled_smartctl) {
+        "Cannot extract bundled smartctl. Showing OS reports."
+    } else {
+        "Detailed SMART data needs smartctl and device access."
+    }
+    .to_string();
+    if let Ok(tool) = smartctl() {
+        let exe = &tool.exe;
         let start = Instant::now();
         let mut found = 0;
-        if let Some(list) = json(&exe, &["--scan", "-j"], 5) {
+        if let Some(list) = json(exe, &["--scan", "-j"], 5) {
             for item in list["devices"].as_array().into_iter().flatten().take(32) {
                 if start.elapsed() > Duration::from_secs(20) {
                     break;
@@ -297,13 +354,18 @@ pub fn scan() -> Scan {
                     args.extend(["-d", kind]);
                 }
                 args.push(path);
-                if let Some(v) = json(&exe, &args, 5)
+                if let Some(v) = json(exe, &args, 5)
                     && let Some(d) = smart(path, &v)
                 {
                     devices.push(d);
                     found += 1;
                 }
             }
+        } else {
+            return Scan {
+                devices,
+                note: "Could not run the SMART scan. Showing OS reports.".into(),
+            };
         }
         note = if found == 0 {
             "No readable SMART reports. Check permissions, adapter support or drive standby."
@@ -319,6 +381,11 @@ pub fn scan() -> Scan {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[cfg(bundled_smartctl)]
+    #[test]
+    fn embedded_smartctl_runs_and_cleans_up() {
+        assert!(check_bundle());
+    }
     #[test]
     fn smart_reports_missing_failed_and_worn_drives() {
         assert!(smart("disk", &json!({"messages":[]})).is_none());
