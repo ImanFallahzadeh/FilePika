@@ -273,7 +273,10 @@ fn unpack(package: PathBuf, dir: &Path) -> io::Result<PathBuf> {
         if entry.path()?.as_ref() != Path::new("FilePika/filepika") {
             continue;
         }
-        if !entry.header().entry_type().is_file() || !(1..=MAX_SIZE).contains(&entry.size()) {
+        // The Linux executable includes the compressed model and static inference engine.
+        const MAX_LINUX_BINARY: u64 = 384 * 1024 * 1024;
+        if !entry.header().entry_type().is_file() || !(1..=MAX_LINUX_BINARY).contains(&entry.size())
+        {
             break;
         }
         let mut file = fs::File::create_new(&path)?;

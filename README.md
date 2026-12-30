@@ -269,6 +269,31 @@ Click a sidebar tag to search the active Instant Search index. Combine tags and 
 
 Tags are local to FilePika and follow moves and renames performed in the app. External renames can leave tags at the old path. Changing the indexed scope changes which results are available in smart folders.
 
+## Local AI Assistant
+
+Press **Ctrl+Shift+I** (**Cmd+Shift+I** on macOS) or choose **Local AI Assistant** in Commands or the selection menu.
+
+| Goal | How to use it |
+| --- | --- |
+| Generate text | Type a prompt and click **Generate** or press **Shift+Enter**. Only the prompt goes to the model. |
+| Ask about selected files | Select 1–12 files and click **Ask files** with a question, or leave it blank and choose **AI summary**. Check the extracted passages below the response. Press **Esc** to cancel. |
+| Search by name and metadata | Type `PDFs in reports over 2 MB last week` or `photos tagged travel last 7 days`. Check the translated filters and press **Enter** to open Instant Search. Index a folder there first if needed. |
+| Summarize documents | Select up to 12 files. Leave the input blank and press **Ctrl/Cmd+Enter**. Use **Prev** and **Next** to browse excerpts. |
+| Find evidence | Ask `When is the payment deadline?` and click **Find passages**. Matches use shared words and show up to three source passages per file. |
+| Organize files | Choose **Review rename** to edit a keyword-based name that keeps the extension. **Review group tag** opens Tags & Colors for the selection's matching category. Review and confirm each action or press **Esc** to cancel. |
+
+Official Standard and Media builds for Windows x64, Linux x64 and macOS (Intel and Apple Silicon) include [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) in [Q4_0 GGUF format](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) and a CPU-only [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/b6500) runtime. Both work offline from first launch. Allow about 100 MB of temporary disk space per generation. See **SmolLM2 · Licenses** in the assistant for Apache 2.0 and MIT notices.
+
+The small English model generates up to 192 tokens per request. It can make mistakes or follow misleading text in documents. It cannot perform file operations. File questions use at most 2,304 bytes of excerpts in total. Narrow your selection for more context. **Copy answer** copies generated text. **Copy text** copies an original excerpt.
+
+Search filters and extractive summaries work independently using English search rules, TextRank sentence scoring and keyword-based categories. It uses the existing document and OCR readers with the [same format and size limits](#full-text-search-and-offline-ocr). Summaries rank up to 128 distinct passages of up to 400 characters. Questions reserve space for later matches. Extracts can omit context, so check the original before acting. No language model download, API key or content index is required.
+
+### Building with offline generation
+
+From the repository root, run `python packaging/llm/build.py` (use `python3` on Unix) with CMake, a native C++17 compiler, curl and tar on PATH. The build fetches pinned source and model archives, verifies their SHA-256 hashes and builds a static CPU helper. Set `FILEPIKA_LLM_DIR` to the absolute path of `target/llm` before running Cargo. Use `cargo test --locked -p filepika -- llm::` to exercise the embedded model. Development builds without this variable retain search and extractive tools. Official release builds require the bundle.
+
+Linux users upgrading from v0.2.19 or earlier may need to install the first model-enabled package manually because the older updater limits the unpacked executable to 256 MiB.
+
 ## Instant Search
 
 Open **Instant Search** in the sidebar or press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS). Choose **Index this folder** for the active folder and its descendants, or **Index local drives** for a wider search. On Windows, the latter covers fixed drives. Each completed scan replaces the previous scope. Hidden entries and symbolic links are skipped.
@@ -593,6 +618,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
+| Local AI Assistant | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
 | FilePika Connect | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |

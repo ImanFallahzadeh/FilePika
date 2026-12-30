@@ -45,6 +45,7 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: debuginfo
       PLATFORM: ${{ matrix.name }}
       FILEPIKA_GIT_DIR: ${{ github.workspace }}/target/git-tools
+      FILEPIKA_LLM_DIR: ${{ github.workspace }}/target/llm
       FILEPIKA_OCR_DIR: ${{ github.workspace }}/target/ocr
       FILEPIKA_RCLONE_DIR: ${{ github.workspace }}/target/rclone
       TARGET: ${{ matrix.target }}
@@ -103,6 +104,14 @@ jobs:
       - uses: ./.github/actions/smartctl
       - name: Build offline OCR with English and Persian models
         run: bash packaging/build-ocr.sh
+      - name: Build static llama.cpp and verify SmolLM2 weights
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python packaging/llm/build.py
+          else
+            python3 packaging/llm/build.py
+          fi
       - name: Compile
         env:
           FILEPIKA_RELEASE: ${{ needs.version.outputs.number }}
@@ -115,6 +124,7 @@ jobs:
             "target/$TARGET/release/filepika" --check-git
             "target/$TARGET/release/filepika" --check-smartctl
             "target/$TARGET/release/filepika" --check-ocr
+            "target/$TARGET/release/filepika" --check-llm
           fi
           binary="target/$TARGET/release/filepika"
           case "$RUNNER_OS" in
@@ -151,6 +161,7 @@ jobs:
           Invoke-SetupStep "$dir\filepika.exe" --check-git
           Invoke-SetupStep "$dir\filepika.exe" --check-smartctl
           Invoke-SetupStep "$dir\filepika.exe" --check-ocr
+          Invoke-SetupStep "$dir\filepika.exe" --check-llm
           if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
           if ((Get-ItemProperty $key).Publisher -ne 'Iman Fallahzadeh') { throw 'Incorrect publisher' }
           if (!(Test-Path "$dir\LICENSE")) { throw 'Missing MIT license' }
@@ -209,6 +220,7 @@ jobs:
             "$binary" --check-git
             "$binary" --check-smartctl
             "$binary" --check-ocr
+            "$binary" --check-llm
           fi
           case "$RUNNER_OS" in
             Windows)
@@ -240,6 +252,8 @@ jobs:
           $exe = 'out/FilePika-Windows-x64-Media.exe'
           $smart = Start-Process $exe -ArgumentList '--check-smartctl' -Wait -PassThru -WindowStyle Hidden
           if ($smart.ExitCode) { throw 'Embedded smartctl failed' }
+          $llm = Start-Process $exe -ArgumentList '--check-llm' -Wait -PassThru -WindowStyle Hidden
+          if ($llm.ExitCode) { throw 'Embedded language model failed' }
           $ocr = Start-Process $exe -ArgumentList '--check-ocr' -Wait -PassThru -WindowStyle Hidden
           if ($ocr.ExitCode) { throw 'Embedded OCR failed' }
           $gitCheck = Start-Process $exe -ArgumentList '--check-git' -Wait -PassThru -WindowStyle Hidden
@@ -249,6 +263,14 @@ jobs:
           $check = Start-Process $exe -ArgumentList '--check-media-tools' -Wait -PassThru -WindowStyle Hidden
           if ($check.ExitCode) { throw 'Embedded media tools failed' }
           ./packaging/windows/package.ps1 -Media -Binary $exe -Version $env:VERSION -OutputDir out
+      - name: Verify updater size limits
+        run: |
+          for package in out/FilePika-*; do
+            test "$(wc -c < "$package")" -le 268435456 || { echo "Package too large for updater: $package"; exit 1; }
+          done
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            test "$(wc -c < FilePika/filepika)" -le 402653184
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: FilePika-${{ matrix.name }}
@@ -345,4 +367,4 @@ jobs:
           fi
           gh release create "$TAG" "${files[@]}" SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "FilePika $TAG" --latest="$promote" \
-            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Both editions include smartctl 7.5 (source, license and build script attached), [Git 2.56.1 via Dugite](https://github.com/desktop/dugite-native/releases/tag/v2.56.1-1) with source and licenses attached, and [rclone 1.76.1](https://github.com/rclone/rclone/tree/v1.76.1) for cloud storage and server transfers ([MIT license](https://github.com/$GH_REPO/blob/$GITHUB_SHA/packaging/rclone-LICENSE.txt)). Choose Standard (smaller, uses system tools for video) or Media (includes FFmpeg and FFprobe from FFmpeg 8.1.4 under LGPL v2.1 or later, with MP3 via LAME and WebM via libvpx and Opus, sources, licenses and build script attached). Verify downloads with SHA256SUMS.txt. [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING.md)"
+            --generate-notes --notes "Windows x64, Linux x64, macOS Apple Silicon and Intel. Both editions include SmolLM2-135M-Instruct Q4_0 and llama.cpp for offline text generation, smartctl 7.5 (source, license and build script attached), [Git 2.56.1 via Dugite](https://github.com/desktop/dugite-native/releases/tag/v2.56.1-1) with source and licenses attached, and [rclone 1.76.1](https://github.com/rclone/rclone/tree/v1.76.1) for cloud storage and server transfers ([MIT license](https://github.com/$GH_REPO/blob/$GITHUB_SHA/packaging/rclone-LICENSE.txt)). Choose Standard (smaller, uses system tools for video) or Media (includes FFmpeg and FFprobe from FFmpeg 8.1.4 under LGPL v2.1 or later, with MP3 via LAME and WebM via libvpx and Opus, sources, licenses and build script attached). Verify downloads with SHA256SUMS.txt. [Code signing policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/CODE_SIGNING.md)"

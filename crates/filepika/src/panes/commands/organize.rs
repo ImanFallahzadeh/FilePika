@@ -208,6 +208,20 @@ impl Workspace {
         });
         cx.notify();
     }
+    pub(super) fn suggest_tag(&mut self, paths: Vec<PathBuf>, name: &str, cx: &mut Context<Self>) {
+        self.edit_tags(paths, cx);
+        if let Some(dialog) = &mut self.ops.organize {
+            dialog.name = field(name.to_owned());
+            if let Some(tag) = cx
+                .global::<Library>()
+                .tags
+                .iter()
+                .find(|t| t.name.eq_ignore_ascii_case(name))
+            {
+                dialog.color = tag.color
+            }
+        }
+    }
     pub(super) fn save_smart(&mut self, query: String, cx: &mut Context<Self>) {
         self.ops.organize = Some(Dialog {
             target: Target::Smart(query.clone()),

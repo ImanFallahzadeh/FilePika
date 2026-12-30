@@ -1,9 +1,13 @@
-name: Offline content search
+name: Offline AI and content search
 on:
   push:
     paths:
       - "packaging/build-ocr.sh"
+      - "packaging/llm/**"
+      - "crates/filepika/src/llm.rs"
       - ".github/workflows/ocr.yml"
+      - "crates/filepika/src/assistant.rs"
+      - "crates/filepika/src/panes/commands/assistant.rs"
       - "crates/filepika/src/content*"
       - "crates/filepika/src/content/**"
       - "crates/filepika-core/src/search/instant/content.rs"
@@ -22,6 +26,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Build static llama.cpp and verify SmolLM2 weights
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python packaging/llm/build.py
+          else
+            python3 packaging/llm/build.py
+          fi
       - name: Compile OCR and load both models
         shell: bash
         run: bash packaging/build-ocr.sh
@@ -32,11 +44,12 @@ jobs:
           sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
       - name: Test indexed text and embedded OCR
         env:
+          FILEPIKA_LLM_DIR: ${{ github.workspace }}/target/llm
           FILEPIKA_OCR_DIR: ${{ github.workspace }}/target/ocr
         shell: bash
         run: |
           cargo test --locked -p filepika-core search::instant::content
-          cargo test --locked -p filepika -- content panes::commands::instant
+          cargo test --locked -p filepika -- llm:: assistant content panes::commands::instant
       - name: Verify Intel release build on Apple Silicon
         if: matrix.os == 'macos-26'
         env:
