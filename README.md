@@ -25,6 +25,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Browse side by side** | Press F6 for two panes or Shift+F6 for four. Compare folders with F7 and inspect file differences with Shift+F7. |
 | **Work across folders** | Middle-click a folder to open it in a new tab. Each tab keeps its own history, filter, selection, scroll position and hidden-file preference. |
 | **Preview files** | Press Space for Quick Look, Ctrl+G for Grid or Alt+P for the preview panel. |
+| **Browse photos and media** | Press F3 to browse a gallery, compare similar photos, inspect EXIF and map geotagged photos offline. |
 | **This PC** | Open **This PC** in the sidebar for storage usage, folders and network connections. Press F5 to refresh or Esc to return. |
 | **Folder tree** | Expand a drive or folder with its arrow. Click a folder to open it, or Ctrl-click (Cmd-click on macOS) to open a tab. |
 | **Workspaces and named tab groups** | Open **F12** or **Commands → Workspaces**. Save a layout or add a group of tabs to the current pane. |
@@ -34,6 +35,7 @@ FilePika is a keyboard-friendly desktop file browser. Open a folder, type part o
 | **Retrace your steps** | Go back and forward through visited folders, or jump straight to a parent using the path bar. |
 | **Inspect a folder** | See extensions, file sizes and item counts. Toggle hidden entries without leaving the folder. |
 | **Find duplicates** | Press F8 to group files with matching contents, even under different names. |
+| **Review files for cleanup** | Press Shift+F8 to scan a folder, Downloads, temporary files or app caches before moving selected items to Trash. |
 | **Explore disk usage** | Press F9 for an interactive treemap and a list ranked by size. |
 | **Monitor storage** | Press Shift+F9 for live I/O graphs, drive health reports and disk benchmarks. |
 | **Personalize FilePika** | Open Settings with Ctrl+, to choose a theme, accent color, list spacing and new tab defaults. |
@@ -118,6 +120,19 @@ Use **Open folder**, **Up**, **Refresh** or F5, and select files or folders for 
 
 FilePika lists supported profiles from the default rclone configuration. Environment-only remotes, single-letter names and configurations requiring an interactive password are unsupported. **Disconnect** closes the current view. Manage or remove profiles through `rclone config`.
 
+## Photo & Media Manager · F3
+
+Open a local folder and press **F3** or choose **Photo & Media Manager** in Commands. The gallery reads up to 1,000 visible media files in the current folder. Filter the folder first to narrow a large collection. Thumbnails appear as images load. Video and audio files have playback tiles.
+
+- **Gallery** shows photos with camera, lens, exposure, dimensions, capture time, description and GPS details when available. Use the arrow keys to browse. Press **Space** for Quick Look and **S** there for a slideshow. **Esc** returns to the gallery.
+- **Timeline** sorts newest first using capture time when available and the file modification time otherwise.
+- **Similar** groups possible matches by brightness patterns, average color and aspect ratio. Review the photos yourself. Grouping never deletes or changes files.
+- **Map** plots EXIF coordinates on an offline world map. Click a location or a thumbnail to select a photo. The background uses [Natural Earth 1:110m land](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/) from [version 5.1.2](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_110m_land.geojson), quantized to a quarter degree.
+
+Select a JPEG and choose **Edit EXIF** to change artist, description and capture time. **Save copy** writes a new JPEG beside the original without overwriting existing files. It can retain location data. Reopen the gallery to see new copies. The gallery limits image decoding to files up to 64 MiB and 64 megapixels.
+
+Use **Ctrl+click** (**Cmd+click** on macOS) to toggle additional photos, or **Ctrl/Cmd+A** for the current view. Choose **Optimize selection** to open Conversion Studio with the selected images and adjust format, quality and size before export.
+
 ## File Conversion Studio
 
 Select one or more local files of the same category and right-click **Convert to…**. You can also open **File Conversion Studio** from the command palette or press **Ctrl+Shift+M** (**Cmd+Shift+M** on macOS). With nothing selected, the shortcut opens a file picker.
@@ -133,17 +148,28 @@ Select one or more local files of the same category and right-click **Convert to
 
 Choose an output folder or save beside each original. A merge defaults to the first document's folder. Existing names get a numbered suffix. **Cancel** stops at the next processing checkpoint and keeps completed outputs. The results list shows saved paths and any errors.
 
-## FilePika Share
+## FilePika Connect
 
 Transfer selected files over a trusted local IPv4 network without a cloud account. Both devices must be on the same subnet. A guest Wi-Fi network that isolates devices can prevent transfers.
 
-1. Select files or folders and open **FilePika Share** from the right-click menu, sidebar or command palette. You can also drop items onto the sidebar entry or press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS).
+### Send to an inbox
+
+1. On the receiving computer, open a local folder and choose **FilePika Connect → Open inbox**. Keep this panel open for up to 15 minutes.
+2. On another computer, select files or folders and choose **FilePika Connect → Nearby devices**. Choose a **Send / drop files** row or drop files from your operating system onto it. Compare the ID on both screens, enter the receiver's eight-digit code and click **Send selection** or **Send clipboard text**. Optional trust remembers the last paired inbox in this window for the session. Use **Forget** to clear it.
+3. On Android or iOS, scan the inbox QR instead. Verify the temporary certificate fingerprint before sending a file or pasting text. Anyone on the subnet with the link can upload.
+4. Review the incoming item on the computer. **Save file** preserves existing files. **Copy text** replaces the clipboard. **Discard** clears the slot. Closing the inbox discards pending items.
+
+One upload at a time, up to 16 GiB per file or 64 KiB of plain text. File uploads use temporary disk space in the destination folder before approval. Text stays in memory until copied. Uploads retry interrupted chunks within the live session. After cancellation or exhausted retries, discard any partial item and start again. Desktop transfers also verify SHA-256. No account or internet connection is needed.
+
+### Share a download
+
+1. Select files or folders and open **FilePika Connect** from the right-click menu, sidebar or command palette. You can also drop items onto the sidebar entry or press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS).
 2. Review the selection and network address. Choose **Change network** if you have several adapters. **Start sharing** prepares a temporary copy. A single file keeps its name. Folders and multiple items become one ZIP, including hidden contents. Allow enough temporary disk space.
 3. Keep the panel open during the transfer. **Stop sharing** or **Esc** ends access immediately. The link and code expire after 15 minutes, including for transfers still running.
 
 **Phone or tablet** — Scan the QR code or use **Copy link**. Open the local HTTPS page and tap **Download**. No mobile app is required. The temporary certificate is self-signed, so a browser may display a warning. Compare its SHA-256 fingerprint with the sender's panel. If you cannot verify the certificate, cancel the download. Keep the QR code and link private. Anyone on the subnet who has the link can download while it is active.
 
-**Another desktop** — Open the destination folder in FilePika, choose **FilePika Share → Receive nearby**, and match the displayed ID with the sender. Enter the sender's eight-digit code and choose **Receive file**. Five incorrect entries lock code access until the sender starts a new share. FilePika retries interrupted transfers within the session, verifies the SHA-256 digest and saves the file without overwriting an existing item. Desktop downloads are limited to 16 GiB. ZIPs stay compressed.
+**Another desktop** — Open the destination folder in FilePika, choose **FilePika Connect → Nearby devices**, and match the displayed ID with the sender. Enter the sender's eight-digit code and choose **Receive file**. Five incorrect entries lock code access until the sender starts a new share. FilePika retries interrupted transfers within the session, verifies the SHA-256 digest and saves the file without overwriting an existing item. Desktop downloads are limited to 16 GiB. ZIPs stay compressed.
 
 If discovery is unavailable, check local network permissions and whether the network permits mDNS. The QR code and link work independently of discovery. Sharing supports downloads from the sender only.
 
@@ -285,6 +311,23 @@ Results appear in batches and show relative locations. The scan respects the hid
 **Sort** by clicking Name, Type, Modified or Size in list or grid view. Click again to reverse the order. Folders stay first. Each tab keeps its own sort order. Size sorting uses file sizes and leaves folders ordered by name.
 
 **Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
+
+## Smart Cleanup · Shift+F8
+
+Open **Smart Cleanup** from Commands, Storage Center or the disk analysis tools. Choose a scope to run a read-only scan in the background. Age means time since the last modification. FilePika cannot tell when you last used a file.
+
+| Scan | Suggestions |
+| --- | --- |
+| This folder | Empty subfolders, temporary and partial downloads unchanged for 7 days, and files of at least 100 MiB unchanged for 90 days |
+| Downloads | The same checks plus downloads unchanged for at least 30 days |
+| Temp | Files unchanged for at least 7 days in the OS temporary directory |
+| App caches | Files unchanged for at least 30 days in recognized cache folders under Windows Local and Roaming AppData, macOS user Caches or the Linux user cache |
+
+**Stale cache** flags possible leftovers when the scan finds no newer file in the same top-level app folder for 180 days. This does not establish whether the app is installed. Close affected apps and review paths carefully. Hidden dot entries, links, reparse points, protected locations and unreadable items are excluded. Results are limited to 50,000 suggestions per scan root.
+
+Nothing starts selected. Filter by category, select individual rows or **Select filtered**, then choose **Review selection** to see all selected paths across filters. **Esc** goes back. **Move to Trash** checks items again and skips detected changes, including folders that now have contents. Cancel stops remaining operations. Completed moves clear FilePika undo and redo. Restore items from **Recovery Center** where supported or use system Trash.
+
+The report shows logical bytes moved, skipped items and unprocessed items. Moving files to Trash may leave available disk space unchanged. Smart Cleanup never empties Trash. Existing Recovery Center retention settings still apply.
 
 ## Storage Center · Shift+F9
 
@@ -550,7 +593,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
-| FilePika Share | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
+| FilePika Connect | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
 | Move the selection | <kbd>↑</kbd> or <kbd>↓</kbd> |

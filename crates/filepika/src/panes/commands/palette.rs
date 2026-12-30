@@ -31,6 +31,8 @@ enum PaletteAction {
     Activity,
     Recovery,
     Storage,
+    Cleanup,
+    Gallery,
     Plugins,
     Encryption,
     Automation,
@@ -100,7 +102,7 @@ impl Workspace {
                 Studio,
             );
             add(
-                "FilePika Share · Nearby devices and QR code",
+                "FilePika Connect · Share, clipboard and QR code",
                 "Ctrl+Shift+S",
                 Share,
             );
@@ -109,6 +111,11 @@ impl Workspace {
             add("Open in Cursor", "", Editor(1));
             add("Open in Zed", "", Editor(2));
             add("Integrated terminal", "Ctrl+J", Console);
+            add(
+                "Photo & Media Manager · Gallery, timeline, similar images, EXIF and GPS map",
+                "F3",
+                Gallery,
+            );
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
             add("Open terminal here", "Ctrl+`", Terminal(false));
@@ -131,6 +138,11 @@ impl Workspace {
             "Storage Center · Drive health, live performance and disk benchmark",
             "Shift+F9",
             Storage,
+        );
+        add(
+            "Smart Cleanup · Temporary files, caches and old downloads",
+            "Shift+F8",
+            Cleanup,
         );
         add("File history", "", Activity);
         add("Automation rules", "", Automation);
@@ -239,6 +251,8 @@ impl Workspace {
             Encryption => self.open_encryption(cx),
             Recovery => self.open_recovery(false, cx),
             Storage => self.open_storage(cx),
+            Cleanup => self.open_cleanup(cx),
+            Gallery => self.open_gallery(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
             QuickLook => self.quick_open(cx),

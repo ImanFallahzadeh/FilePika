@@ -1,10 +1,12 @@
-name: Storage Center tests
+name: Storage Center and Smart Cleanup tests
 on:
   push:
     paths:
       - "crates/filepika/src/storage.rs"
       - "crates/filepika/src/storage/**"
       - "crates/filepika/src/panes/commands/storage_center.rs"
+      - "crates/filepika/src/panes/commands/cleanup.rs"
+      - "crates/filepika-core/src/operations/cleanup.rs"
       - "crates/filepika/src/panes/dashboard.rs"
       - ".github/workflows/storage-tests.yml"
       - ".github/actions/smartctl/**"
@@ -29,5 +31,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
       - uses: ./.github/actions/smartctl
-      - name: Test storage monitoring and benchmarks
-        run: cargo test --locked -p filepika -- storage panes::dashboard drives
+      - name: Test storage monitoring, benchmarks and cleanup
+        shell: bash
+        run: |
+          cargo test --locked -p filepika-core operations::cleanup
+          cargo test --locked -p filepika -- storage cleanup panes::dashboard drives commands::analysis

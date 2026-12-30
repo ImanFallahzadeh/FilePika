@@ -131,3 +131,85 @@ fn only_same_subnet_and_selected_content() {
     job.cancel();
     assert!(snapshot(&[PathBuf::from("never")], &job).is_err());
 }
+
+#[test]
+fn connect_desktop_push_review_and_clipboard() {
+    let src = tempfile::tempdir().unwrap();
+    let dst = tempfile::tempdir().unwrap();
+    let session = inbox(dst.path().to_owned(), localhost(), Arc::default()).unwrap();
+    let path = src.path().join("hello.bin");
+    let bytes = vec![0x42; connect::CHUNK + 5];
+    fs::write(&path, &bytes).unwrap();
+    let send = |pin: &str, text| {
+        session
+            .peer
+            .push(pin, std::slice::from_ref(&path), text, &Job::default())
+    };
+    let wrong = if session.pin() == "00000000" {
+        "11111111"
+    } else {
+        "00000000"
+    };
+    assert!(send(wrong, None).is_err());
+    assert!(session.offer().is_none());
+    send(session.pin(), None).unwrap();
+    let offer = session.offer().unwrap();
+    assert_eq!(offer.received, bytes.len() as u64);
+    let saved = dst.path().join("hello.bin");
+    assert!(!saved.exists());
+    assert!(session.review("unknown", true).is_err());
+    fs::write(&saved, b"existing").unwrap();
+    assert!(session.review(&offer.id, true).is_err());
+    assert_eq!(fs::read(&saved).unwrap(), b"existing");
+    fs::rename(&saved, dst.path().join("other.bin")).unwrap();
+    session.review(&offer.id, true).unwrap();
+    assert_eq!(fs::read(saved).unwrap(), bytes);
+    send(session.pin(), Some("test 🐶".into())).unwrap();
+    let text = session.offer().unwrap();
+    assert!(text.text);
+    assert_eq!(session.review(&text.id, true).unwrap().unwrap(), "test 🐶");
+    assert!(session.offer().is_none());
+    fs::write(&path, b"").unwrap();
+    send(session.pin(), None).unwrap();
+    session.review(&session.offer().unwrap().id, false).unwrap();
+    assert_eq!(fs::read_dir(dst.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn connect_browser_offsets_and_rejection() {
+    let dst = tempfile::tempdir().unwrap();
+    let session = inbox(dst.path().to_owned(), localhost(), Arc::default()).unwrap();
+    let agent = session.peer.agent();
+    assert!(
+        agent
+            .get(&session.url)
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap()
+            .contains("Send file")
+    );
+    let id = B64.encode([1; 16]);
+    let post = |name: &str, offset: u64, body: &[u8], digest: &str| {
+        agent
+            .post(format!("{}upload", session.url))
+            .header("X-Name", B64.encode(name))
+            .header("X-Id", &id)
+            .header("X-Offset", offset.to_string())
+            .header("X-Size", "6")
+            .header("X-Sha256", digest)
+            .send(body)
+    };
+    assert!(post("../escape", 0, b"abcdef", "").is_err());
+    assert!(post("f.txt", 0, b"abcdef", &B64.encode([0; 32])).is_err());
+    assert!(session.offer().is_none());
+    post("f.txt", 0, b"abc", "").unwrap();
+    post("f.txt", 0, b"abc", "").unwrap();
+    assert!(session.review(&id, true).is_err());
+    assert!(post("f.txt", 4, b"ef", "").is_err());
+    assert!(post("other.txt", 3, b"def", "").is_err());
+    post("f.txt", 3, b"def", "").unwrap();
+    session.review(&id, true).unwrap();
+    assert_eq!(fs::read(dst.path().join("f.txt")).unwrap(), b"abcdef");
+}

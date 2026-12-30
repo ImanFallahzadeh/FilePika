@@ -545,7 +545,7 @@ impl Browser {
                 control(t, "share")
                     .flex_shrink_0()
                     .child(icon("M4 12H18M12 6L18 12L12 18M4 5V19", t.accent))
-                    .child("FilePika Share")
+                    .child("FilePika Connect")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Share(None))))
                     .on_drop(cx.listener(|_, drag: &FileDrag, _, cx| {
                         cx.stop_propagation();

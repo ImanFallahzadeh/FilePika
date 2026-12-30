@@ -2,6 +2,7 @@ mod images;
 mod media;
 mod pdf;
 pub use images::Preview;
+pub(crate) use images::read as read_image;
 use std::{
     fs, io,
     path::{Path, PathBuf},

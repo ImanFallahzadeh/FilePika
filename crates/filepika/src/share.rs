@@ -1,4 +1,5 @@
 //! A share owns one immutable snapshot. No network path is mapped to the filesystem.
+mod connect;
 mod nearby;
 mod server;
 #[cfg(test)]
@@ -172,7 +173,8 @@ fn snapshot(paths: &[PathBuf], job: &Job) -> io::Result<Payload> {
 }
 
 struct State {
-    file: Payload,
+    file: Option<Payload>,
+    inbox: Option<connect::Inbox>,
     job: Arc<Job>,
     deadline: Instant,
     token: String,
@@ -216,10 +218,13 @@ impl Session {
         }
     }
     pub fn name(&self) -> &str {
-        &self.state.file.name
+        self.state
+            .file
+            .as_ref()
+            .map_or("Connect inbox", |f| &f.name)
     }
     pub fn size(&self) -> u64 {
-        self.state.file.size
+        self.state.file.as_ref().map_or(0, |f| f.size)
     }
     pub fn sent(&self) -> u64 {
         self.state.job.bytes.load(Ordering::Relaxed)
@@ -231,6 +236,17 @@ impl Session {
 
 pub fn start(paths: &[PathBuf], net: Network, job: Arc<Job>) -> io::Result<Session> {
     let file = snapshot(paths, &job)?;
+    launch(Some(file), None, net, job)
+}
+pub fn inbox(folder: PathBuf, net: Network, job: Arc<Job>) -> io::Result<Session> {
+    launch(None, Some(connect::Inbox::new(folder)?), net, job)
+}
+fn launch(
+    file: Option<Payload>,
+    inbox: Option<connect::Inbox>,
+    net: Network,
+    job: Arc<Job>,
+) -> io::Result<Session> {
     let listener = TcpListener::bind((net.ip, 0))?;
     listener.set_nonblocking(true)?;
     let address = SocketAddrV4::new(net.ip, listener.local_addr()?.port());
@@ -261,6 +277,7 @@ pub fn start(paths: &[PathBuf], net: Network, job: Arc<Job>) -> io::Result<Sessi
     job.bytes.store(0, Ordering::Relaxed);
     let state = Arc::new(State {
         file,
+        inbox,
         job,
         deadline: Instant::now() + Duration::from_secs(900),
         token,
@@ -272,6 +289,7 @@ pub fn start(paths: &[PathBuf], net: Network, job: Arc<Job>) -> io::Result<Sessi
     let peer = Peer {
         address,
         der: cert.to_vec(),
+        inbox: state.inbox.is_some(),
     };
     let advert = if net.ip.is_loopback() {
         None

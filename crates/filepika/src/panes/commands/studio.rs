@@ -55,7 +55,7 @@ impl Workspace {
             self.studio_files(files, cx);
         }
     }
-    fn studio_files(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+    pub(super) fn studio_files(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
         let Some(first) = files.first() else { return };
         let kind = conversion::kind(first);
         if let Some(kind) = kind

@@ -275,6 +275,14 @@ impl Workspace {
         if d.result.is_some() {
             head = head
                 .child(
+                    button("analysis-cleanup", "Smart Cleanup", t).on_click(cx.listener(
+                        |s, _, _, cx| {
+                            s.close_analysis(cx);
+                            s.open_cleanup(cx);
+                        },
+                    )),
+                )
+                .child(
                     button(
                         "analysis-switch",
                         if usage { "Duplicates" } else { "Disk usage" },

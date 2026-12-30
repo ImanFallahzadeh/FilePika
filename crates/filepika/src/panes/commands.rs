@@ -6,12 +6,14 @@ mod rules;
 use filepika_core::operations::analysis::Mode;
 mod archives;
 mod bulk;
+mod cleanup;
 mod compare;
 mod conflict;
 mod console;
 mod developer;
 mod diff;
 mod encryption;
+mod gallery;
 mod instant;
 mod network;
 mod organize;
@@ -47,12 +49,15 @@ pub(super) struct Operations {
     developer: Option<developer::Panel>,
     studio: Option<studio::Panel>,
     share: Option<sharing::Panel>,
+    trusted_inbox: Option<(crate::share::Peer, String, std::time::Instant)>,
     quick: Option<quick::Look>,
+    gallery: Option<gallery::Panel>,
     encryption: Option<encryption::Dialog>,
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
     recovery: Option<restore::Panel>,
     storage: Option<storage_center::Panel>,
+    cleanup: Option<cleanup::Panel>,
     rules: Option<rules::Panel>,
     watches: Vec<rules::ActiveRule>,
     instant: instant::Search,
@@ -235,6 +240,13 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.ops.cleanup.is_some() {
+            cx.stop_propagation();
+            if k.key == "escape" && !e.is_held {
+                self.close_cleanup(cx);
+            }
+            return;
+        }
         if self.ops.storage.is_some() {
             cx.stop_propagation();
             if k.key == "escape" && !e.is_held {
@@ -267,6 +279,10 @@ impl Workspace {
         }
         if self.ops.quick.is_some() {
             self.quick_key(e, cx);
+            return;
+        }
+        if self.ops.gallery.is_some() {
+            self.gallery_key(e, cx);
             return;
         }
         if self.ops.encryption.is_some() {
@@ -490,6 +506,13 @@ impl Workspace {
                 return;
             }
         }
+        if !primary && k.key == "f3" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_gallery(cx);
+            }
+            return;
+        }
         if !primary && k.key == "f11" {
             cx.stop_propagation();
             if !e.is_held {
@@ -508,6 +531,13 @@ impl Workspace {
             cx.stop_propagation();
             if !e.is_held {
                 self.open_queue(cx);
+            }
+            return;
+        }
+        if !primary && k.modifiers.shift && k.key == "f8" {
+            cx.stop_propagation();
+            if !e.is_held {
+                self.open_cleanup(cx);
             }
             return;
         }
@@ -746,6 +776,7 @@ impl Workspace {
             || self.ops.studio.is_some()
             || self.ops.network.is_some()
             || self.ops.quick.is_some()
+            || self.ops.gallery.is_some()
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
             || self.ops.archive.is_some()
@@ -779,8 +810,10 @@ impl Workspace {
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
             || self.ops.quick.is_some()
+            || self.ops.gallery.is_some()
             || self.ops.recovery.is_some()
             || self.ops.storage.is_some()
+            || self.ops.cleanup.is_some()
             || self.ops.activity.is_some()
             || self.ops.rules.is_some()
             || self.ops.organize.is_some()
@@ -1272,7 +1305,7 @@ impl Workspace {
             {
                 options.push(("Convert to…", "Ctrl+Shift+M", None));
             }
-            options.push(("FilePika Share", "Ctrl+Shift+S", None));
+            options.push(("FilePika Connect", "Ctrl+Shift+S", None));
             let encrypted = count == 1 && !folder && encryption::is_age(&tab.selected_paths()[0]);
             options.push((
                 if encrypted {
@@ -1348,7 +1381,7 @@ impl Workspace {
                             s.open_studio(cx);
                             return;
                         }
-                        if label == "FilePika Share" {
+                        if label == "FilePika Connect" {
                             s.open_share(None, cx);
                             return;
                         }
@@ -1611,6 +1644,9 @@ impl Workspace {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
         }
+        if let Some(panel) = &self.ops.cleanup {
+            return Some(panel.card(t, cx));
+        }
         if let Some(panel) = &self.ops.storage {
             return Some(panel.card(t, cx));
         }
@@ -1628,6 +1664,9 @@ impl Workspace {
         }
         if let Some(look) = &self.ops.quick {
             return Some(look.card(t, cx));
+        }
+        if let Some(p) = &self.ops.gallery {
+            return Some(p.card(t, cx));
         }
         if let Some(d) = &self.ops.encryption {
             return Some(d.card(t, cx));

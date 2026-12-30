@@ -25,8 +25,10 @@ fn kind(path: &Path) -> Kind {
         .as_str()
     {
         "pdf" => Kind::Pdf,
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "aiff" => Kind::Audio,
-        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "wmv" | "mpg" | "mpeg" => Kind::Video,
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "aiff" | "opus" | "wma" => Kind::Audio,
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "wmv" | "mpg" | "mpeg" | "ts" | "flv" => {
+            Kind::Video
+        }
         _ => Kind::Text,
     }
 }
@@ -106,6 +108,9 @@ impl Workspace {
             return;
         }
         let path = entry.path.clone();
+        self.quick_path(path, cx);
+    }
+    pub(super) fn quick_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let kind = kind(&path);
         let slideshow = self
             .ops
@@ -221,6 +226,15 @@ impl Workspace {
             q.slideshow = None;
         }
         let path = q.path.clone();
+        if let Some(p) = &mut self.ops.gallery {
+            if let Some(next) = p.step(forward, slides) {
+                self.quick_path(next, cx);
+            } else {
+                q.slideshow = None;
+                cx.notify();
+            }
+            return;
+        }
         let changed = self.panes[self.active].update(cx, |b, cx| {
             let tab = b.current_mut();
             let count = tab.visible.len();

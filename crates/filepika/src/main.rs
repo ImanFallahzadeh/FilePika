@@ -9,6 +9,7 @@ use std::{ops::Range, path::PathBuf};
 mod content;
 mod conversion;
 mod drives;
+mod gallery;
 mod git;
 mod library;
 mod media_tools;
