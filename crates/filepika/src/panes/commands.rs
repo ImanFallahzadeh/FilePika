@@ -57,6 +57,8 @@ pub(super) struct Operations {
     assistant: Option<assistant::Panel>,
     encryption: Option<encryption::Dialog>,
     vault: Option<vault::Panel>,
+    #[cfg(any(windows, target_os = "macos"))]
+    quick_unlock: Option<vault::biometrics::QuickUnlock>,
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
     recovery: Option<restore::Panel>,
@@ -1682,7 +1684,12 @@ impl Workspace {
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if let Some(p) = &self.ops.vault {
-            return Some(p.card(t, cx));
+            return Some(p.card(
+                t,
+                cx,
+                #[cfg(any(windows, target_os = "macos"))]
+                self.ops.quick_unlock.as_ref(),
+            ));
         }
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);

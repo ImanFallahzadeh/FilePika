@@ -414,9 +414,15 @@ Press **Ctrl+Shift+U** (**Cmd+Shift+U** on macOS) or choose **Secure Vault** fro
 2. Double-click the **.fpvault** file in FilePika or select it and use the same shortcut to unlock it. The panel shows the virtual folders in memory. Choose **Open** to enter a folder and **Up** or Backspace to return.
 3. **Add files** and **Add folder** import copies, including hidden items. **New folder** creates a virtual folder. Each change saves the entire vault. Existing names are never replaced. **Remove** needs confirmation and cannot be undone.
 4. Select an item and choose **Export plaintext** to write a normal copy outside the vault. Exports can be read by other apps. **Passphrase** changes the current vault's passphrase. Backups and previously shared copies retain their original passphrase.
-5. **Lock now** or Esc closes the panel. It also locks after five minutes without keyboard or button activity. **Lock & share encrypted vault** closes it and opens FilePika Connect with the encrypted file selected. Share the passphrase separately.
+5. **Lock now** or Esc closes the panel. It also locks after five minutes without keyboard or button activity. If a vault transfer is running, the idle lock waits for it to finish. **Lock & share encrypted vault** closes it and opens FilePika Connect with the encrypted file selected. Share the passphrase separately.
 
-The vault is a single age-encrypted file containing a versioned FilePika directory and file stream. The outer filename and approximate total size are visible. Contents are limited to 128 MiB, 4,096 entries and 32 levels. Links, special files and unsupported names are rejected. Imports preserve the originals. Keep a separate backup. If another session changes the vault, lock and reopen before editing. A crash during a save can leave an empty `.fpvault.lock` directory. Remove it only after closing all writers.
+The vault is a single age-encrypted file containing a versioned FilePika directory and file stream. The outer filename and approximate total size are visible. FilePika streams file data and keeps the directory index in memory. Browse 100 items per page. The previous 128 MiB and 4,096-entry caps are gone. Older builds may reject larger vaults. Nesting is limited to 32 levels. Opening and saving read the full vault, and saving needs space for a second encrypted copy. Links, special files and unsupported names are rejected. Imports preserve the originals. Keep a separate backup. If another session changes the vault, lock and reopen before editing. A crash during a save can leave an empty `.fpvault.lock` directory. Remove it only after closing all writers.
+
+### Quick unlock
+
+After opening or creating a vault, select **Windows Hello** (Windows 11) or **Touch ID** (macOS) and verify with the system. For 30 minutes, reopen that vault in the same window and choose the same button to verify again. Windows may offer a Hello PIN. If verification is unavailable or cancelled, use your passphrase. Linux uses the passphrase.
+
+This option keeps the passphrase in process memory even after **Lock now** or an idle lock. Choose **Forget quick unlock**, change the passphrase or close the window to end access early. Only one vault per window can use quick unlock. You need the passphrase after restarting FilePika.
 
 ## File encryption
 

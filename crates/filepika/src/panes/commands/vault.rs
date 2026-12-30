@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(any(windows, target_os = "macos"))]
+pub(super) mod biometrics;
 use filepika_core::operations::{
     child,
     vault::{Edit, Vault},
@@ -22,6 +24,8 @@ enum Pick {
     Export,
 }
 enum Work {
+    #[cfg(any(windows, target_os = "macos"))]
+    Resume(Arc<filepika_core::operations::vault::UnlockTicket>),
     Create(PathBuf, Zeroizing<String>, Vec<PathBuf>),
     Unlock(PathBuf, Zeroizing<String>),
     Edit(Edit),
@@ -36,9 +40,11 @@ pub(super) struct Panel {
     focus: usize,
     vault: Option<Vault>,
     folder: PathBuf,
+    offset: usize,
     selected: Option<PathBuf>,
     job: Option<Arc<Control>>,
     last: Instant,
+    streaming: bool,
     message: String,
     error: bool,
     _timer: Task<()>,
@@ -177,7 +183,7 @@ impl Workspace {
                         if s.ops
                             .vault
                             .as_ref()
-                            .is_some_and(|p| p.expired(Instant::now()))
+                            .is_some_and(|p| !p.streaming && p.expired(Instant::now()))
                         {
                             s.ops.vault = None;
                             s.ops.status =
@@ -205,9 +211,11 @@ impl Workspace {
             focus: usize::from(unlock),
             vault: None,
             folder: PathBuf::new(),
+            offset: 0,
             selected: None,
             job: None,
             last: Instant::now(),
+            streaming: false,
             message: String::new(),
             error: false,
             _timer: timer,
@@ -239,6 +247,7 @@ impl Workspace {
             }
             "backspace" if p.page == Page::Browse => {
                 p.folder.pop();
+                p.offset = 0;
                 p.selected = None;
             }
             _ if !range.is_empty() => {
@@ -330,10 +339,27 @@ impl Workspace {
             return;
         };
         p.clear_fields();
+        #[cfg(any(windows, target_os = "macos"))]
+        let edit = match &work {
+            Work::Edit(e) => Some(matches!(e, Edit::Password(_))),
+            _ => None,
+        };
+        #[cfg(any(windows, target_os = "macos"))]
+        if matches!(edit, Some(true))
+            && self
+                .ops
+                .quick_unlock
+                .as_ref()
+                .is_some_and(|q| p.vault.as_ref().is_some_and(|v| q.matches(v.path())))
+        {
+            self.ops.quick_unlock = None;
+        }
         let mut vault = p.vault.take();
         p.last = Instant::now();
         p.error = false;
         p.message = match &work {
+            #[cfg(any(windows, target_os = "macos"))]
+            Work::Resume(_) => "Unlocking…",
             Work::Unlock(..) => "Unlocking…",
             Work::Export(..) => "Exporting plaintext…",
             _ => "Encrypting changes…",
@@ -341,9 +367,15 @@ impl Workspace {
         .into();
         let control = Arc::new(Control::default());
         p.job = Some(control.clone());
+        p.streaming = true;
         let worker = control.clone();
         let task = cx.background_spawn(async move {
             let result = match work {
+                #[cfg(any(windows, target_os = "macos"))]
+                Work::Resume(ticket) => ticket.reopen(&worker).map(|v| {
+                    vault = Some(v);
+                    "Vault unlocked."
+                }),
                 Work::Create(path, pass, paths) => {
                     Vault::create(path, pass, &paths, &worker).map(|v| {
                         vault = Some(v);
@@ -379,6 +411,16 @@ impl Workspace {
                     return;
                 };
                 p.job = None;
+                p.streaming = false;
+                if p.expired(Instant::now()) {
+                    s.ops.vault = None;
+                    s.ops.status = match result {
+                        Ok(msg) => format!("{msg} Vault locked after inactivity."),
+                        Err(_) => "Vault operation failed. Locked after inactivity.".into(),
+                    };
+                    cx.notify();
+                    return;
+                }
                 p.vault = vault;
                 if p.vault.is_some() {
                     p.change(Page::Browse);
@@ -386,6 +428,18 @@ impl Workspace {
                 }
                 match result {
                     Ok(message) => {
+                        #[cfg(any(windows, target_os = "macos"))]
+                        if let Some(v) = p.vault.as_ref() {
+                            if let Some(changed) = edit {
+                                biometrics::QuickUnlock::refresh(
+                                    &mut s.ops.quick_unlock,
+                                    v,
+                                    changed,
+                                );
+                            } else if s.ops.quick_unlock.as_ref().is_some_and(|q| q.stale_for(v)) {
+                                s.ops.quick_unlock = None;
+                            }
+                        }
                         p.message = message.into();
                         for pane in &s.panes {
                             pane.update(cx, |b, cx| b.refresh(cx));
@@ -401,7 +455,12 @@ impl Workspace {
     }
 }
 impl Panel {
-    pub(super) fn card(&self, t: Palette, cx: &mut Context<Workspace>) -> Div {
+    pub(super) fn card(
+        &self,
+        t: Palette,
+        cx: &mut Context<Workspace>,
+        #[cfg(any(windows, target_os = "macos"))] quick: Option<&biometrics::QuickUnlock>,
+    ) -> Div {
         let note = |text: String| div().text_xs().text_color(rgb(t.muted)).child(text);
         let busy = self.job.is_some();
         let mut card = div()
@@ -453,7 +512,7 @@ impl Panel {
                         self.folder.display()
                     )))
                     .child(note(format!(
-                        "{} of 128 MiB · Auto-lock after 5 minutes idle",
+                        "{} · Auto-lock after 5 minutes idle",
                         view::bytes(v.bytes())
                     )));
             }
@@ -473,7 +532,7 @@ impl Panel {
                 }
                 card=card.child(match self.page{
                     Page::Create=>note(format!("Create a .fpvault here with {} selected items, including hidden folder contents. Originals remain in place. To unlock an existing vault, select it first.",self.sources.len())),
-                    Page::Unlock=>note("Unlock in memory. Only exported items are written as plaintext.".into()),
+                    Page::Unlock=>note("File data streams from the encrypted vault. Exports are plaintext.".into()),
                     Page::Remove=>note(format!("Remove {} and all its contents from this vault? This cannot be undone.",self.selected.as_ref().unwrap().display())),
                     Page::Password=>note("Use a new passphrase. Previous copies still use the old one.".into()),
                     _=>note("Create a virtual folder inside the vault.".into())
@@ -540,6 +599,10 @@ impl Panel {
                 );
             }
         }
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            card = self.biometric_controls(card, quick, t, cx);
+        }
         if !self.message.is_empty() {
             card = card.child(
                 div()
@@ -572,6 +635,7 @@ impl Panel {
                 |s, _, _, cx| {
                     if let Some(p) = &mut s.ops.vault {
                         p.folder.pop();
+                        p.offset = 0;
                         p.selected = None;
                         p.last = Instant::now();
                         cx.notify()
@@ -604,7 +668,36 @@ impl Panel {
         }
         let mut list = div().id("vault-items").max_h(px(260.)).overflow_y_scroll();
         let mut empty = true;
-        for (i, (path, size)) in v.list(&self.folder).enumerate() {
+        const PAGE: usize = 100;
+        let count = v.list(&self.folder).count();
+        let offset = self.offset.min(count.saturating_sub(1) / PAGE * PAGE);
+        if count > PAGE {
+            let mut pager = div().flex().gap_2().items_center().child(format!(
+                "{}–{} of {}",
+                offset + 1,
+                (offset + PAGE).min(count),
+                count
+            ));
+            for (id, label, next) in [
+                ("vault-prev", "Previous", offset.saturating_sub(PAGE)),
+                ("vault-next", "Next", offset + PAGE),
+            ] {
+                if next != offset && next < count {
+                    pager = pager.child(button(id, label, t).on_click(cx.listener(
+                        move |s, _, _, cx| {
+                            if let Some(p) = &mut s.ops.vault {
+                                p.offset = next;
+                                p.selected = None;
+                                p.last = Instant::now();
+                                cx.notify()
+                            }
+                        },
+                    )));
+                }
+            }
+            card = card.child(pager);
+        }
+        for (i, (path, size)) in v.list(&self.folder).enumerate().skip(offset).take(PAGE) {
             empty = false;
             let selected = self.selected.as_deref() == Some(path);
             let path = path.to_path_buf();
@@ -631,7 +724,7 @@ impl Panel {
                         div()
                             .text_xs()
                             .text_color(rgb(t.muted))
-                            .child(size.map_or_else(|| "Folder".into(), |n| view::bytes(n as u64))),
+                            .child(size.map_or_else(|| "Folder".into(), |n| view::bytes(n))),
                     )
                     .when(size.is_none(), |row| {
                         row.child(
@@ -644,6 +737,7 @@ impl Panel {
                                     cx.stop_propagation();
                                     if let Some(p) = &mut s.ops.vault {
                                         p.folder = folder.clone();
+                                        p.offset = 0;
                                         p.selected = None;
                                         p.last = Instant::now();
                                         cx.notify()

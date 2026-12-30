@@ -1,22 +1,43 @@
-//! Small, portable, in-memory vaults. Only the age ciphertext is staged during edits.
+//! Only paths and sizes are indexed in memory. Payloads stream through age.
 use super::*;
 use age::{Decryptor, Encryptor, secrecy::SecretString};
 use sha2::{Digest, Sha256};
-use std::{fs::File, sync::Arc};
+use std::{collections::BTreeMap, fs::File};
 use zeroize::Zeroizing;
 
 const MAGIC: &[u8; 8] = b"FPVAULT1";
-const LIMIT: u64 = 128 * 1024 * 1024;
-const MAX_ITEMS: usize = 4096;
 const DIRECTORY: u64 = u64::MAX;
-type Item = Option<Arc<Zeroizing<Vec<u8>>>>;
-type Tree = std::collections::BTreeMap<PathBuf, Item>;
+type Item = Option<u64>;
+type Tree = BTreeMap<PathBuf, Item>;
 
 pub struct Vault {
     path: PathBuf,
     password: Zeroizing<String>,
     tree: Tree,
     revision: Option<[u8; 32]>,
+}
+
+// An opt-in, process-local capability. Never serialized or sent to a platform API.
+pub struct UnlockTicket {
+    path: PathBuf,
+    revision: [u8; 32],
+    password: Zeroizing<String>,
+}
+impl UnlockTicket {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn reopen(&self, c: &Control) -> io::Result<Vault> {
+        Vault::unlock_revision(
+            self.path.clone(),
+            self.password.clone(),
+            Some(self.revision),
+            c,
+        )
+    }
+    pub fn matches(&self, v: &Vault) -> bool {
+        self.path == v.path && Some(self.revision) == v.revision
+    }
 }
 
 pub enum Edit {
@@ -55,9 +76,6 @@ fn validate(path: &Path) -> io::Result<()> {
 }
 fn insert(tree: &mut Tree, path: PathBuf, data: Item) -> io::Result<()> {
     validate(&path)?;
-    if tree.len() >= MAX_ITEMS {
-        return Err(invalid("Vault limit is 4,096 items."));
-    }
     let parent = path.parent().unwrap();
     if !parent.as_os_str().is_empty() && !matches!(tree.get(parent), Some(None)) {
         return Err(invalid("Missing vault folder."));
@@ -68,23 +86,21 @@ fn insert(tree: &mut Tree, path: PathBuf, data: Item) -> io::Result<()> {
     tree.insert(path, data);
     Ok(())
 }
-fn size(tree: &Tree) -> u64 {
-    tree.values().flatten().map(|b| b.len() as u64).sum()
-}
-fn read_bytes(input: &mut impl Read, len: u64, total: &mut u64, c: &Control) -> io::Result<Item> {
-    if len == DIRECTORY {
-        return Ok(None);
-    }
-    if len > LIMIT - *total {
-        return Err(invalid("Vault contents cannot exceed 128 MiB."));
-    }
-    *total += len;
-    let mut data = Zeroizing::new(vec![0; len as usize]);
-    for chunk in data.chunks_mut(65536) {
+fn copy_exact(
+    input: &mut dyn Read,
+    out: &mut dyn Write,
+    mut len: u64,
+    c: &Control,
+    buffer: &mut [u8],
+) -> io::Result<()> {
+    while len != 0 {
         c.check()?;
-        input.read_exact(chunk)?;
+        let n = len.min(buffer.len() as u64) as usize;
+        input.read_exact(&mut buffer[..n])?;
+        out.write_all(&buffer[..n])?;
+        len -= n as u64;
     }
-    Ok(Some(Arc::new(data)))
+    Ok(())
 }
 
 fn import(
@@ -93,12 +109,9 @@ fn import(
     sources: &[PathBuf],
     vault: &Path,
     c: &Control,
+    files: &mut BTreeMap<PathBuf, PathBuf>,
 ) -> io::Result<()> {
-    let mut total = size(tree);
     let mut stack = Vec::new();
-    if sources.len() > MAX_ITEMS - tree.len() {
-        return Err(invalid("Vault limit is 4,096 items."));
-    }
     for source in sources {
         if metadata(source)?.is_dir() {
             check_destination(source, vault.parent().unwrap())?;
@@ -118,51 +131,33 @@ fn import(
             insert(tree, path.clone(), None)?;
             for entry in fs::read_dir(source)? {
                 c.check()?;
-                if stack.len() + tree.len() >= MAX_ITEMS {
-                    return Err(invalid("Vault limit is 4,096 items."));
-                }
                 stack.push((entry?.path(), path.clone()));
             }
         } else {
             if vault.try_exists()? && same_file::is_same_file(vault, &source)? {
                 return Err(invalid("Cannot import the vault into itself."));
             }
-            let mut input = File::open(&source)?;
-            let bytes = read_bytes(&mut input, meta.len(), &mut total, c)?;
-            if input.read(&mut [0])? != 0 {
-                return Err(invalid("Source changed during import."));
-            }
-            insert(tree, path, bytes)?;
+            insert(tree, path.clone(), Some(meta.len()))?;
+            files.insert(path, source);
         }
     }
     Ok(())
 }
 
-// A versioned, length-delimited payload inside age. All lengths are bounded before allocation.
-fn write_tree(tree: &Tree, mut out: impl Write, c: &Control) -> io::Result<()> {
-    out.write_all(MAGIC)?;
-    out.write_all(&(tree.len() as u32).to_le_bytes())?;
-    for (path, item) in tree {
-        c.check()?;
-        let name = path.to_str().unwrap().replace('\\', "/");
-        out.write_all(&(name.len() as u32).to_le_bytes())?;
-        out.write_all(name.as_bytes())?;
-        out.write_all(
-            &item
-                .as_ref()
-                .map_or(DIRECTORY, |d| d.len() as u64)
-                .to_le_bytes(),
-        )?;
-        if let Some(data) = item {
-            for chunk in data.chunks(65536) {
-                c.check()?;
-                out.write_all(chunk)?
-            }
-        }
-    }
-    Ok(())
+fn header(out: &mut impl Write, path: &Path, item: Item) -> io::Result<()> {
+    let name = path.to_str().unwrap().replace('\\', "/");
+    out.write_all(&(name.len() as u32).to_le_bytes())?;
+    out.write_all(name.as_bytes())?;
+    out.write_all(&item.unwrap_or(DIRECTORY).to_le_bytes())
 }
-fn read_tree(mut input: impl Read, c: &Control) -> io::Result<Tree> {
+
+// Consume every record (including skipped ones) and authenticate EOF before publishing.
+fn read_tree(
+    mut input: impl Read,
+    c: &Control,
+    mut visit: impl FnMut(&Path, Item, &mut dyn Read, &mut [u8]) -> io::Result<()>,
+) -> io::Result<Tree> {
+    let mut buffer = Zeroizing::new(vec![0; 128 * 1024]);
     fn read<const N: usize>(r: &mut impl Read) -> io::Result<[u8; N]> {
         let mut b = [0; N];
         r.read_exact(&mut b)?;
@@ -172,11 +167,8 @@ fn read_tree(mut input: impl Read, c: &Control) -> io::Result<Tree> {
         return Err(invalid("Unsupported vault format."));
     }
     let count = u32::from_le_bytes(read(&mut input)?) as usize;
-    if count > MAX_ITEMS {
-        return Err(invalid("Too many vault items."));
-    }
     let mut tree = Tree::new();
-    let mut total = 0;
+    let mut total = 0u64;
     for _ in 0..count {
         c.check()?;
         let len = u32::from_le_bytes(read(&mut input)?) as usize;
@@ -191,8 +183,16 @@ fn read_tree(mut input: impl Read, c: &Control) -> io::Result<Tree> {
             path = child(&path, part)?
         }
         let len = u64::from_le_bytes(read(&mut input)?);
-        let data = read_bytes(&mut input, len, &mut total, c)?;
-        insert(&mut tree, path, data)?;
+        let item = (len != DIRECTORY).then_some(len);
+        let n = item.unwrap_or(0);
+        total = total
+            .checked_add(n)
+            .ok_or_else(|| invalid("Invalid file lengths."))?;
+        insert(&mut tree, path.clone(), item)?;
+        let mut body = (&mut input).take(n);
+        visit(&path, item, &mut body, &mut buffer)?;
+        let left = body.limit();
+        copy_exact(&mut body, &mut io::sink(), left, c, &mut buffer)?;
     }
     // Require authenticated EOF even if the declared item count has been satisfied.
     if input.read(&mut [0])? != 0 {
@@ -239,7 +239,88 @@ impl Drop for CommitLock {
         let _ = fs::remove_dir(&self.0);
     }
 }
+fn open_snapshot(path: &Path, c: &Control) -> io::Result<(File, [u8; 32])> {
+    if !metadata(path)?.is_file() {
+        return Err(invalid("Invalid vault file."));
+    }
+    let mut file = File::open(path)?;
+    let digest = fingerprint(&mut file, c)?;
+    Ok((file, digest))
+}
+fn decrypted(file: File, password: &str) -> io::Result<impl Read> {
+    let bad = || invalid("Wrong passphrase or damaged vault.");
+    let decoder = Decryptor::new(io::BufReader::new(file)).map_err(|_| bad())?;
+    if !decoder.is_scrypt() {
+        return Err(bad());
+    }
+    let mut identity = age::scrypt::Identity::new(SecretString::from(password.to_owned()));
+    identity.set_max_work_factor(20);
+    decoder
+        .decrypt(std::iter::once(&identity as &dyn age::Identity))
+        .map_err(|_| bad())
+}
+
 impl Vault {
+    fn scan(
+        &self,
+        c: &Control,
+        visit: impl FnMut(&Path, Item, &mut dyn Read, &mut [u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let (file, digest) = open_snapshot(&self.path, c)?;
+        if self.revision != Some(digest) {
+            return Err(invalid("Vault changed elsewhere. Lock and reopen it."));
+        }
+        let index = read_tree(decrypted(file, &self.password)?, c, visit)?;
+        if index != self.tree {
+            return Err(invalid("Vault index changed."));
+        }
+        Ok(())
+    }
+    fn write_tree(
+        &self,
+        next: &Tree,
+        files: &BTreeMap<PathBuf, PathBuf>,
+        mut out: impl Write,
+        c: &Control,
+    ) -> io::Result<()> {
+        out.write_all(MAGIC)?;
+        let count =
+            u32::try_from(next.len()).map_err(|_| invalid("Vault format entry count overflow."))?;
+        out.write_all(&count.to_le_bytes())?;
+        if self.revision.is_some() {
+            self.scan(c, |path, item, input, buffer| {
+                if next.contains_key(path) {
+                    header(&mut out, path, item)?;
+                    copy_exact(input, &mut out, item.unwrap_or(0), c, buffer)?;
+                }
+                Ok(())
+            })?;
+        }
+        let mut buffer = Zeroizing::new(vec![0; 128 * 1024]);
+        for (path, &item) in next {
+            c.check()?;
+            if self.tree.contains_key(path) {
+                continue;
+            }
+            header(&mut out, path, item)?;
+            if let Some(len) = item {
+                let source = files.get(path).ok_or_else(|| invalid("Missing source."))?;
+                let meta = metadata(source)?;
+                if !meta.is_file() || meta.len() != len {
+                    return Err(invalid("Source changed during import."));
+                }
+                let mut input = File::open(source)?;
+                copy_exact(&mut input, &mut out, len, c, &mut buffer)?;
+                if input.read(&mut [0])? != 0
+                    || meta.modified().ok() != input.metadata()?.modified().ok()
+                {
+                    return Err(invalid("Source changed during import."));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn create(
         path: PathBuf,
         password: Zeroizing<String>,
@@ -268,24 +349,21 @@ impl Vault {
         Ok(v)
     }
     pub fn unlock(path: PathBuf, password: Zeroizing<String>, c: &Control) -> io::Result<Self> {
+        Self::unlock_revision(path, password, None, c)
+    }
+    fn unlock_revision(
+        path: PathBuf,
+        password: Zeroizing<String>,
+        expected: Option<[u8; 32]>,
+        c: &Control,
+    ) -> io::Result<Self> {
         c.check()?;
-        let meta = metadata(&path)?;
-        if !meta.is_file() || meta.len() > LIMIT + 8 * 1024 * 1024 {
-            return Err(invalid("Invalid vault file."));
+        let (file, digest) = open_snapshot(&path, c)?;
+        if expected.is_some_and(|old| old != digest) {
+            return Err(invalid("Vault changed. Unlock with your passphrase."));
         }
-        let mut file = File::open(&path)?;
-        let revision = Some(fingerprint(&mut file, c)?);
-        let bad = || invalid("Wrong passphrase or damaged vault.");
-        let decoder = Decryptor::new(io::BufReader::new(file)).map_err(|_| bad())?;
-        if !decoder.is_scrypt() {
-            return Err(bad());
-        }
-        let mut identity = age::scrypt::Identity::new(SecretString::from(password.to_string()));
-        identity.set_max_work_factor(20);
-        let input = decoder
-            .decrypt(std::iter::once(&identity as &dyn age::Identity))
-            .map_err(|_| bad())?;
-        let tree = read_tree(input, c)?;
+        let revision = Some(digest);
+        let tree = read_tree(decrypted(file, &password)?, c, |_, _, _, _| Ok(()))?;
         Ok(Self {
             path,
             password,
@@ -296,18 +374,26 @@ impl Vault {
     pub fn path(&self) -> &Path {
         &self.path
     }
-    pub fn bytes(&self) -> u64 {
-        size(&self.tree)
+    pub fn ticket(&self) -> UnlockTicket {
+        UnlockTicket {
+            path: self.path.clone(),
+            revision: self.revision.expect("committed vault"),
+            password: self.password.clone(),
+        }
     }
-    pub fn list(&self, folder: &Path) -> impl Iterator<Item = (&Path, Option<usize>)> {
+    pub fn bytes(&self) -> u64 {
+        self.tree.values().flatten().copied().sum()
+    }
+    pub fn list(&self, folder: &Path) -> impl Iterator<Item = (&Path, Option<u64>)> {
         self.tree
             .iter()
             .filter(move |(p, _)| p.parent() == Some(folder))
-            .map(|(p, d)| (p.as_path(), d.as_ref().map(|b| b.len())))
+            .map(|(p, d)| (p.as_path(), *d))
     }
     pub fn edit(&mut self, edit: Edit, c: &Control) -> io::Result<()> {
         c.check()?;
         let mut next = self.tree.clone();
+        let mut files = BTreeMap::new();
         let mut pass = &self.password;
         match &edit {
             Edit::Folder(path) => insert(&mut next, path.clone(), None)?,
@@ -317,7 +403,9 @@ impl Vault {
                 }
                 next.retain(|p, _| !p.starts_with(path));
             }
-            Edit::Import { folder, sources } => import(&mut next, folder, sources, &self.path, c)?,
+            Edit::Import { folder, sources } => {
+                import(&mut next, folder, sources, &self.path, c, &mut files)?
+            }
             Edit::Password(p) => pass = p,
         }
         if pass.trim().chars().count() < 12 {
@@ -328,7 +416,7 @@ impl Vault {
             .tempfile_in(self.path.parent().unwrap())?;
         let enc = Encryptor::with_user_passphrase(SecretString::from(pass.to_string()));
         let mut writer = enc.wrap_output(&mut stage)?;
-        write_tree(&next, &mut writer, c)?;
+        self.write_tree(&next, &files, &mut writer, c)?;
         writer.finish()?;
         stage.as_file().sync_all()?;
         let revision = fingerprint(stage.as_file_mut(), c)?;
@@ -371,7 +459,10 @@ impl Vault {
             builder.permissions(fs::Permissions::from_mode(0o700));
         }
         let stage = builder.prefix(".fpvault-export-").tempdir_in(destination)?;
-        for (key, item) in self.tree.iter().filter(|(p, _)| p.starts_with(path)) {
+        self.scan(c, |key, item, input, buffer| {
+            if !key.starts_with(path) {
+                return Ok(());
+            }
             c.check()?;
             let out = stage
                 .path()
@@ -384,15 +475,13 @@ impl Vault {
                     opts.mode(0o600);
                 }
                 let mut file = opts.write(true).create_new(true).open(out)?;
-                for chunk in data.chunks(65536) {
-                    c.check()?;
-                    file.write_all(chunk)?
-                }
+                copy_exact(input, &mut file, data, c, buffer)?;
                 file.sync_all()?;
             } else {
                 fs::create_dir(out)?;
             }
-        }
+            Ok(())
+        })?;
         c.check()?;
         rename_exclusive(stage.path().join(name), &target)?;
         Ok(target)
@@ -420,11 +509,13 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("confidential document"));
         assert!(Vault::create(path.clone(), pass(), &[], &c).is_err());
         assert!(v.export(Path::new("private-docs"), root, &c).is_err());
-        let mut stale = Vault::unlock(path.clone(), pass(), &c).unwrap();
+        let ticket = v.ticket();
+        let mut stale = ticket.reopen(&c).unwrap();
         assert_eq!(stale.bytes(), 21);
         let other = Zeroizing::new("a replacement passphrase".to_owned());
         v.edit(Edit::Password(other.clone()), &c).unwrap();
         assert!(Vault::unlock(path.clone(), pass(), &c).is_err());
+        assert!(ticket.reopen(&c).is_err());
         assert!(stale.edit(Edit::Folder("old".into()), &c).is_err());
         assert_eq!(stale.list(Path::new("")).count(), 1);
         let mut reopened = Vault::unlock(path.clone(), other, &c).unwrap();
@@ -455,6 +546,43 @@ mod tests {
         );
     }
     #[test]
+    fn vault_large_stream_and_many_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("large.bin");
+        let len = 129 * 1024 * 1024u64;
+        let mut file = File::create(&source).unwrap();
+        file.set_len(len).unwrap();
+        use std::io::Seek;
+        file.seek(io::SeekFrom::End(-4)).unwrap();
+        file.write_all(b"tail").unwrap();
+        drop(file);
+        let c = Control::default();
+        let path = dir.path().join("large.fpvault");
+        let v = Vault::create(path.clone(), pass(), &[source], &c).unwrap();
+        assert_eq!(v.bytes(), len);
+        drop(v);
+        let v = Vault::unlock(path, pass(), &c).unwrap();
+        let dest = dir.path().join("out");
+        fs::create_dir(&dest).unwrap();
+        let mut out = File::open(v.export(Path::new("large.bin"), &dest, &c).unwrap()).unwrap();
+        assert_eq!(out.metadata().unwrap().len(), len);
+        out.seek(io::SeekFrom::End(-4)).unwrap();
+        let mut tail = [0; 4];
+        out.read_exact(&mut tail).unwrap();
+        assert_eq!(&tail, b"tail");
+        let mut records = Vec::from(MAGIC);
+        records.extend(5000u32.to_le_bytes());
+        for i in 0..5000 {
+            header(&mut records, Path::new(&format!("file-{i}")), Some(0)).unwrap();
+        }
+        assert_eq!(
+            read_tree(&records[..], &c, |_, _, _, _| Ok(()))
+                .unwrap()
+                .len(),
+            5000
+        );
+    }
+    #[test]
     fn vault_limits_traversal_and_cancel() {
         let c = Control::default();
         let tmp = tempfile::tempdir().unwrap();
@@ -474,8 +602,8 @@ mod tests {
         invalid.extend(1u32.to_le_bytes());
         invalid.extend(3u32.to_le_bytes());
         invalid.extend(b"abc");
-        invalid.extend((LIMIT + 1).to_le_bytes());
-        assert!(read_tree(&invalid[..], &c).is_err());
+        invalid.extend((u64::MAX - 1).to_le_bytes());
+        assert!(read_tree(&invalid[..], &c, |_, _, _, _| Ok(())).is_err());
         assert!(Vault::create(path.clone(), Zeroizing::new("short".into()), &[], &c).is_err());
         c.cancel();
         assert!(Vault::create(path.clone(), pass(), &[], &c).is_err());

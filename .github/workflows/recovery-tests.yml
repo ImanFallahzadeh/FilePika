@@ -4,6 +4,8 @@ on:
     paths:
       - "crates/filepika-core/src/operations/vault.rs"
       - "crates/filepika/src/panes/commands/vault.rs"
+      - "crates/filepika/src/panes/commands/vault/**"
+      - "crates/filepika/src/touch_id.m"
       - "crates/filepika/src/recovery.rs"
       - "crates/filepika/src/recovery/**"
       - "crates/filepika/src/panes/commands/restore.rs"

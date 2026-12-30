@@ -38,6 +38,8 @@ Quick Look reads the selected file on your device. Images, PDFs, audio and code 
 
 FilePika stores encrypted file names, folder paths and contents together in a local `.fpvault` file. The outer path, size and timestamps remain visible. Browsing and editing keep plaintext in process memory. Closing the panel cancels pending work and releases the vault when that work stops. Operating system paging and crash dumps may retain data. FilePika does not persist the passphrase or add vault entries to its history or indexes. A pasted passphrase can remain in clipboard history.
 
+Optional quick unlock retains a passphrase in process memory for up to 30 minutes for one vault per window, including while the vault is locked. Windows Hello or Touch ID handles verification locally. FilePika receives the result and does not collect biometric data or save the passphrase to a credential store. Use **Forget quick unlock** or close the window to discard the saved session. An open vault or operation in progress still needs its own copy until it closes or finishes.
+
 Original files and exported copies are unencrypted and may be indexed or backed up. Export stages plaintext in a temporary folder at the destination. A crash can leave it behind. Locking and sharing prepares the encrypted file in FilePika Connect. Starting a share is a separate action.
 
 ### Encryption and plugins
