@@ -275,12 +275,24 @@ Press **Ctrl+Shift+I** (**Cmd+Shift+I** on macOS) or choose **Local AI Assistant
 
 | Goal | How to use it |
 | --- | --- |
+| Generate text | Type a prompt and click **Generate** or press **Shift+Enter**. Only the prompt goes to the model. |
+| Ask about selected files | Select 1–12 files and click **Ask files** with a question, or leave it blank and choose **AI summary**. Check the extracted passages below the response. Press **Esc** to cancel. |
 | Search by name and metadata | Type `PDFs in reports over 2 MB last week` or `photos tagged travel last 7 days`. Check the translated filters and press **Enter** to open Instant Search. Index a folder there first if needed. |
 | Summarize documents | Select up to 12 files. Leave the input blank and press **Ctrl/Cmd+Enter**. Use **Prev** and **Next** to browse excerpts. |
 | Find evidence | Ask `When is the payment deadline?` and click **Find passages**. Matches use shared words and show up to three source passages per file. |
 | Organize files | Choose **Review rename** to edit a keyword-based name that keeps the extension. **Review group tag** opens Tags & Colors for the selection's matching category. Review and confirm each action or press **Esc** to cancel. |
 
-The assistant works offline using English search rules, TextRank sentence scoring and keyword-based categories. It uses the existing document and OCR readers with the [same format and size limits](#full-text-search-and-offline-ocr). Summaries rank up to 128 distinct passages of up to 400 characters. Questions reserve space for later matches. Extracts can omit context, so check the original before acting. No language model download, API key or content index is required.
+Official Standard and Media builds for Windows x64, Linux x64 and macOS (Intel and Apple Silicon) include [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) in [Q4_0 GGUF format](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) and a CPU-only [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/b6500) runtime. Both work offline from first launch. Allow about 100 MB of temporary disk space per generation. See **SmolLM2 · Licenses** in the assistant for Apache 2.0 and MIT notices.
+
+The small English model generates up to 192 tokens per request. It can make mistakes or follow misleading text in documents. It cannot perform file operations. File questions use at most 2,304 bytes of excerpts in total. Narrow your selection for more context. **Copy answer** copies generated text. **Copy text** copies an original excerpt.
+
+Search filters and extractive summaries work independently using English search rules, TextRank sentence scoring and keyword-based categories. It uses the existing document and OCR readers with the [same format and size limits](#full-text-search-and-offline-ocr). Summaries rank up to 128 distinct passages of up to 400 characters. Questions reserve space for later matches. Extracts can omit context, so check the original before acting. No language model download, API key or content index is required.
+
+### Building with offline generation
+
+From the repository root, run `python packaging/llm/build.py` (use `python3` on Unix) with CMake, a native C++17 compiler, curl and tar on PATH. The build fetches pinned source and model archives, verifies their SHA-256 hashes and builds a static CPU helper. Set `FILEPIKA_LLM_DIR` to the absolute path of `target/llm` before running Cargo. Use `cargo test --locked -p filepika -- llm::` to exercise the embedded model. Development builds without this variable retain search and extractive tools. Official release builds require the bundle.
+
+Linux users upgrading from v0.2.19 or earlier may need to install the first model-enabled package manually because the older updater limits the unpacked executable to 256 MiB.
 
 ## Instant Search
 

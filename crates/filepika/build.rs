@@ -88,7 +88,52 @@ fn bundle_git() {
     println!("cargo:rustc-cfg=bundled_git");
 }
 
+fn bundle_llm() {
+    use std::{env, fs, io::Write, path::PathBuf};
+    println!("cargo:rustc-check-cfg=cfg(bundled_llm)");
+    println!("cargo:rerun-if-env-changed=FILEPIKA_LLM_DIR");
+    let Some(dir) = env::var_os("FILEPIKA_LLM_DIR") else {
+        assert!(
+            env::var_os("FILEPIKA_RELEASE").is_none(),
+            "Official releases require FILEPIKA_LLM_DIR"
+        );
+        return;
+    };
+    let dir = std::path::absolute(dir).unwrap();
+    let exe = if env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" {
+        "filepika-llm.exe"
+    } else {
+        "filepika-llm"
+    };
+    for (key, name) in [("MODEL", "model.gguf"), ("RUNNER", exe)] {
+        let source = dir.join(name);
+        println!("cargo:rerun-if-changed={}", source.display());
+        let bytes = fs::read(&source).expect("Missing local inference bundle");
+        assert!(!bytes.is_empty());
+        if key == "MODEL" {
+            assert_eq!(
+                Sha256::digest(&bytes)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>(),
+                "bcc3af2849ad6095af57e9b5cd43775256efdc66e306acb529172f92d0c04b03",
+                "Unexpected SmolLM2 model"
+            );
+        }
+        let dest = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(format!("{key}.gz"));
+        let mut compressed = flate2::write::GzEncoder::new(
+            fs::File::create(&dest).unwrap(),
+            flate2::Compression::fast(),
+        );
+        compressed.write_all(&bytes).unwrap();
+        compressed.finish().unwrap();
+        println!("cargo:rustc-env=FILEPIKA_LLM_{key}={}", dest.display());
+    }
+    println!("cargo:rustc-cfg=bundled_llm");
+}
+
 fn main() {
+    bundle_llm();
     println!("cargo:rustc-check-cfg=cfg(bundled_ocr)");
     println!("cargo:rerun-if-env-changed=FILEPIKA_OCR_DIR");
     if let Some(dir) = std::env::var_os("FILEPIKA_OCR_DIR") {

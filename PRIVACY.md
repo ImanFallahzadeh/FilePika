@@ -22,6 +22,8 @@ The JSON files are plain text and the SQLite cache is unencrypted. On Windows th
 
 ### Local AI Assistant
 
+**Generate** sends only your prompt to the bundled local process. **Ask files** and **AI summary** also pass selected document excerpts. FilePika uses anonymous pipes for the prompt and answer, keeps no chat log and makes no network requests for generation. The CPU helper and model are unpacked into a temporary directory in your user cache and removed after generation. A crash can leave these files behind. The helper has no file management tools.
+
 Search translates your request on the device and opens Instant Search. Summarizing or finding passages reads the selected files locally. The assistant keeps questions, excerpts and suggestions in memory without writing a content index or contacting an AI service. OCR can use temporary local files. Opening files on mounted or synced storage can trigger network activity in the operating system. Copying a result uses the system clipboard. Confirmed tags and renames follow the usual library and file history settings.
 
 ### Photo & Media Manager

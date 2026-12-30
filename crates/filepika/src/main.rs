@@ -13,6 +13,7 @@ mod drives;
 mod gallery;
 mod git;
 mod library;
+mod llm;
 mod media_tools;
 mod rclone;
 mod recovery;
@@ -490,6 +491,20 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-llm")) {
+        #[cfg(bundled_llm)]
+        if let Ok(text) = llm::generate(
+            "What is the capital of France?",
+            &[],
+            &Default::default(),
+            |_| {},
+        ) && !text.trim().is_empty()
+        {
+            return;
+        }
+        eprintln!("Bundled inference failed");
+        std::process::exit(1);
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-ocr")) {
         if crate::content::check_bundle() {
             return;

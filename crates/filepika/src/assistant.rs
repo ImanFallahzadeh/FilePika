@@ -133,6 +133,7 @@ pub struct Insight {
     pub category: &'static str,
     pub suggestion: Option<String>,
     pub summary: String,
+    pub has_passage: bool,
 }
 
 fn terms(text: &str) -> Vec<String> {
@@ -340,6 +341,7 @@ pub fn analyze(paths: Vec<PathBuf>, question: &str, control: &Control) -> Vec<In
         .ok()
         .flatten();
         let (mut summary, keywords) = excerpts(text.as_deref().unwrap_or_default(), question);
+        let has_passage = !summary.is_empty();
         if summary.is_empty() {
             summary = if text.is_none() || keywords.is_empty() {
                 "No readable text. Category based on filename and type."
@@ -349,6 +351,7 @@ pub fn analyze(paths: Vec<PathBuf>, question: &str, control: &Control) -> Vec<In
             .into();
         }
         results.push(Insight {
+            has_passage,
             category: classify(&path, &keywords),
             suggestion: suggested_name(&path, &keywords),
             path,
