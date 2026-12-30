@@ -269,6 +269,19 @@ Click a sidebar tag to search the active Instant Search index. Combine tags and 
 
 Tags are local to FilePika and follow moves and renames performed in the app. External renames can leave tags at the old path. Changing the indexed scope changes which results are available in smart folders.
 
+## Local AI Assistant
+
+Press **Ctrl+Shift+I** (**Cmd+Shift+I** on macOS) or choose **Local AI Assistant** in Commands or the selection menu.
+
+| Goal | How to use it |
+| --- | --- |
+| Search by name and metadata | Type `PDFs in reports over 2 MB last week` or `photos tagged travel last 7 days`. Check the translated filters and press **Enter** to open Instant Search. Index a folder there first if needed. |
+| Summarize documents | Select up to 12 files. Leave the input blank and press **Ctrl/Cmd+Enter**. Use **Prev** and **Next** to browse excerpts. |
+| Find evidence | Ask `When is the payment deadline?` and click **Find passages**. Matches use shared words and show up to three source passages per file. |
+| Organize files | Choose **Review rename** to edit a keyword-based name that keeps the extension. **Review group tag** opens Tags & Colors for the selection's matching category. Review and confirm each action or press **Esc** to cancel. |
+
+The assistant works offline using English search rules, TextRank sentence scoring and keyword-based categories. It uses the existing document and OCR readers with the [same format and size limits](#full-text-search-and-offline-ocr). Summaries rank up to 128 distinct passages of up to 400 characters. Questions reserve space for later matches. Extracts can omit context, so check the original before acting. No language model download, API key or content index is required.
+
 ## Instant Search
 
 Open **Instant Search** in the sidebar or press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS). Choose **Index this folder** for the active folder and its descendants, or **Index local drives** for a wider search. On Windows, the latter covers fixed drives. Each completed scan replaces the previous scope. Hidden entries and symbolic links are skipped.
@@ -593,6 +606,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
+| Local AI Assistant | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
 | FilePika Connect | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |

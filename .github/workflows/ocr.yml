@@ -4,6 +4,8 @@ on:
     paths:
       - "packaging/build-ocr.sh"
       - ".github/workflows/ocr.yml"
+      - "crates/filepika/src/assistant.rs"
+      - "crates/filepika/src/panes/commands/assistant.rs"
       - "crates/filepika/src/content*"
       - "crates/filepika/src/content/**"
       - "crates/filepika-core/src/search/instant/content.rs"
@@ -36,7 +38,7 @@ jobs:
         shell: bash
         run: |
           cargo test --locked -p filepika-core search::instant::content
-          cargo test --locked -p filepika -- content panes::commands::instant
+          cargo test --locked -p filepika -- assistant content panes::commands::instant
       - name: Verify Intel release build on Apple Silicon
         if: matrix.os == 'macos-26'
         env:

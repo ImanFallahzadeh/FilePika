@@ -20,6 +20,10 @@ Storage Center reads local OS counters and device reports while open, using the 
 
 The JSON files are plain text and the SQLite cache is unencrypted. On Windows the configuration directory is under `%APPDATA%` and the local data and cache directories are under `%LOCALAPPDATA%`. To remove all records, close FilePika and delete the listed JSON files and the InstantSearch cache directory. The Windows uninstaller leaves user data and versioned update backups in place.
 
+### Local AI Assistant
+
+Search translates your request on the device and opens Instant Search. Summarizing or finding passages reads the selected files locally. The assistant keeps questions, excerpts and suggestions in memory without writing a content index or contacting an AI service. OCR can use temporary local files. Opening files on mounted or synced storage can trigger network activity in the operating system. Copying a result uses the system clipboard. Confirmed tags and renames follow the usual library and file history settings.
+
 ### Photo & Media Manager
 
 Opening the gallery reads visible media files, photo thumbnails and EXIF fields, including GPS coordinates. Similarity analysis and map rendering run locally. FilePika keeps gallery data in memory and uses a bundled world map without sending coordinates to a map service. Edited JPEG copies may still contain GPS and other identifying metadata. A sync service may upload copies saved to a synced folder.

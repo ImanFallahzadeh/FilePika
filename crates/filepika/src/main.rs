@@ -6,6 +6,7 @@ use filepika_core::{
 use gpui::{prelude::*, *};
 use std::{ops::Range, path::PathBuf};
 
+mod assistant;
 mod content;
 mod conversion;
 mod drives;

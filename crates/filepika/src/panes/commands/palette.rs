@@ -33,6 +33,7 @@ enum PaletteAction {
     Storage,
     Cleanup,
     Gallery,
+    Assistant,
     Plugins,
     Encryption,
     Automation,
@@ -115,6 +116,11 @@ impl Workspace {
                 "Photo & Media Manager · Gallery, timeline, similar images, EXIF and GPS map",
                 "F3",
                 Gallery,
+            );
+            add(
+                "Local AI Assistant · Search, summarize, rename and categorize",
+                "Ctrl+Shift+I",
+                Assistant,
             );
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
@@ -243,6 +249,7 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Assistant => self.open_assistant(cx),
             Studio => self.open_studio(cx),
             Share => self.open_share(None, cx),
             Developer => self.open_developer(cx),

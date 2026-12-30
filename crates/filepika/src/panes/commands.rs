@@ -1,6 +1,7 @@
 use super::*;
 mod activity;
 mod analysis;
+mod assistant;
 mod restore;
 mod rules;
 use filepika_core::operations::analysis::Mode;
@@ -52,6 +53,7 @@ pub(super) struct Operations {
     trusted_inbox: Option<(crate::share::Peer, String, std::time::Instant)>,
     quick: Option<quick::Look>,
     gallery: Option<gallery::Panel>,
+    assistant: Option<assistant::Panel>,
     encryption: Option<encryption::Dialog>,
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
@@ -240,6 +242,10 @@ impl Workspace {
             self.conflict_keys(e, cx);
             return;
         }
+        if self.ops.assistant.is_some() {
+            self.assistant_key(e, cx);
+            return;
+        }
         if self.ops.cleanup.is_some() {
             cx.stop_propagation();
             if k.key == "escape" && !e.is_held {
@@ -416,6 +422,13 @@ impl Workspace {
             return;
         }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.modifiers.shift && k.key == "i" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.open_assistant(cx)
+                }
+                return;
+            }
             if k.modifiers.shift && k.key == "m" {
                 cx.stop_propagation();
                 if !e.is_held {
@@ -777,6 +790,7 @@ impl Workspace {
             || self.ops.network.is_some()
             || self.ops.quick.is_some()
             || self.ops.gallery.is_some()
+            || self.ops.assistant.is_some()
             || self.ops.encryption.is_some()
             || self.ops.plugins.is_some()
             || self.ops.archive.is_some()
@@ -811,6 +825,7 @@ impl Workspace {
             || self.ops.plugins.is_some()
             || self.ops.quick.is_some()
             || self.ops.gallery.is_some()
+            || self.ops.assistant.is_some()
             || self.ops.recovery.is_some()
             || self.ops.storage.is_some()
             || self.ops.cleanup.is_some()
@@ -1305,6 +1320,7 @@ impl Workspace {
             {
                 options.push(("Convert to…", "Ctrl+Shift+M", None));
             }
+            options.push(("Local AI Assistant", "Ctrl+Shift+I", None));
             options.push(("FilePika Connect", "Ctrl+Shift+S", None));
             let encrypted = count == 1 && !folder && encryption::is_age(&tab.selected_paths()[0]);
             options.push((
@@ -1379,6 +1395,10 @@ impl Workspace {
                         }
                         if label == "Convert to…" {
                             s.open_studio(cx);
+                            return;
+                        }
+                        if label == "Local AI Assistant" {
+                            s.open_assistant(cx);
                             return;
                         }
                         if label == "FilePika Connect" {
@@ -1643,6 +1663,9 @@ impl Workspace {
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
+        }
+        if let Some(panel) = &self.ops.assistant {
+            return Some(panel.card(t, cx));
         }
         if let Some(panel) = &self.ops.cleanup {
             return Some(panel.card(t, cx));
