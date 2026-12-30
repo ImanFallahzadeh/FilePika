@@ -34,6 +34,7 @@ enum PaletteAction {
     Cleanup,
     Gallery,
     Assistant,
+    Vault,
     Plugins,
     Encryption,
     Automation,
@@ -121,6 +122,11 @@ impl Workspace {
                 "Local AI Assistant · Search, summarize, rename and categorize",
                 "Ctrl+Shift+I",
                 Assistant,
+            );
+            add(
+                "Secure Vault · Create or unlock an encrypted folder",
+                "Ctrl+Shift+U",
+                Vault,
             );
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
@@ -249,6 +255,7 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Vault => self.open_vault(cx),
             Assistant => self.open_assistant(cx),
             Studio => self.open_studio(cx),
             Share => self.open_share(None, cx),

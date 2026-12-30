@@ -34,6 +34,12 @@ Opening the gallery reads visible media files, photo thumbnails and EXIF fields,
 
 Quick Look reads the selected file on your device. Images, PDFs, audio and code are decoded in the application. For video, FilePika starts local FFprobe and FFmpeg processes with the selected path and receives decoded video and audio through pipes. Media extracts its bundled tools into a temporary directory in the user cache for each video preview and removes it on normal close. The path may be visible to other local process-monitoring tools. Quick Look does not save playback positions or edit source files.
 
+### Secure Vault
+
+FilePika stores encrypted file names, folder paths and contents together in a local `.fpvault` file. The outer path, size and timestamps remain visible. Browsing and editing keep plaintext in process memory. Closing the panel cancels pending work and releases the vault when that work stops. Operating system paging and crash dumps may retain data. FilePika does not persist the passphrase or add vault entries to its history or indexes. A pasted passphrase can remain in clipboard history.
+
+Original files and exported copies are unencrypted and may be indexed or backed up. Export stages plaintext in a temporary folder at the destination. A crash can leave it behind. Locking and sharing prepares the encrypted file in FilePika Connect. Starting a share is a separate action.
+
 ### Encryption and plugins
 
 Recovery Center stores schedules, backup destinations and cleanup preferences under `FilePika/recovery` in the configuration directory. On macOS this directory may also contain original paths for items moved to Trash. Manual and pre-replace versions use `FilePika/Versions` in local app data. Scheduled backups use the chosen destination’s `FilePika Backups` folder. Copies include file contents, paths, timestamps, sizes and SHA-256 hashes. They are unencrypted. A synced destination can upload copies through its own provider. Stopping a schedule or clearing activity history leaves versions in place. Remove them in **File versions**. Auto-clean requires separate confirmation and permanently removes eligible trash items.

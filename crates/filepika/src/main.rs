@@ -305,6 +305,11 @@ impl Browser {
         if archive_source(&path, cx).is_some() {
             self.current_mut().preview = true;
             cx.notify();
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("fpvault"))
+        {
+            cx.emit(PaneEvent::Vault(path));
         } else if archive::Format::detect(&path).is_some() {
             cx.emit(PaneEvent::Archive(path));
         } else {

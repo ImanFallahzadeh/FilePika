@@ -406,6 +406,18 @@ Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2
 - **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
 - **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
 
+## Secure Vault
+
+Press **Ctrl+Shift+U** (**Cmd+Shift+U** on macOS) or choose **Secure Vault** from Commands or the right-click menu.
+
+1. Open a local folder. Select files and folders to copy into a new vault, or clear the selection to start empty. Choose a vault name and enter a unique passphrase of at least 12 characters twice. Keep the passphrase somewhere safe. FilePika has no recovery key.
+2. Double-click the **.fpvault** file in FilePika or select it and use the same shortcut to unlock it. The panel shows the virtual folders in memory. Choose **Open** to enter a folder and **Up** or Backspace to return.
+3. **Add files** and **Add folder** import copies, including hidden items. **New folder** creates a virtual folder. Each change saves the entire vault. Existing names are never replaced. **Remove** needs confirmation and cannot be undone.
+4. Select an item and choose **Export plaintext** to write a normal copy outside the vault. Exports can be read by other apps. **Passphrase** changes the current vault's passphrase. Backups and previously shared copies retain their original passphrase.
+5. **Lock now** or Esc closes the panel. It also locks after five minutes without keyboard or button activity. **Lock & share encrypted vault** closes it and opens FilePika Connect with the encrypted file selected. Share the passphrase separately.
+
+The vault is a single age-encrypted file containing a versioned FilePika directory and file stream. The outer filename and approximate total size are visible. Contents are limited to 128 MiB, 4,096 entries and 32 levels. Links, special files and unsupported names are rejected. Imports preserve the originals. Keep a separate backup. If another session changes the vault, lock and reopen before editing. A crash during a save can leave an empty `.fpvault.lock` directory. Remove it only after closing all writers.
+
 ## File encryption
 
 Select a local file, folder or group and choose **Encrypt…** from the context menu or **Encrypt selection** in the command palette. Enter a unique passphrase of at least 12 characters, use Tab to confirm it, and check the output name. FilePika keeps the originals and refuses to overwrite an existing output.
@@ -618,6 +630,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
+| Secure Vault | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> |
 | Local AI Assistant | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
 | FilePika Connect | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |

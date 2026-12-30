@@ -8,6 +8,7 @@ pub mod network;
 mod pacing;
 pub mod plugins;
 pub mod sync;
+pub mod vault;
 use renamore::rename_exclusive;
 use std::{
     fs, io,
@@ -75,7 +76,6 @@ pub fn child(parent: &Path, name: &str) -> io::Result<PathBuf> {
     Ok(parent.join(name))
 }
 
-#[cfg(windows)]
 fn reserved_device(name: &str) -> bool {
     let stem = name
         .split('.')
