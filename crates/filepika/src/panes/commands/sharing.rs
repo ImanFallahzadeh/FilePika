@@ -12,6 +12,7 @@ pub(super) struct Panel {
     discovery: Option<Discovery>,
     peer: Option<Peer>,
     code: Prompt,
+    trust: bool,
     message: String,
     error: bool,
     _timer: Task<()>,
@@ -48,7 +49,7 @@ impl Workspace {
         let nets = share::networks().unwrap_or_default();
         let error = nets.is_empty();
         let message = if error {
-            "Connect to a private IPv4 network, then reopen Share."
+            "Connect to a private IPv4 network, then reopen Connect."
         } else {
             ""
         };
@@ -96,6 +97,7 @@ impl Workspace {
             discovery: None,
             peer: None,
             code: field(String::new()),
+            trust: false,
             message: message.into(),
             error,
             _timer: timer,
@@ -112,7 +114,9 @@ impl Workspace {
             && !panel.busy
         {
             if k.key == "enter" && !e.is_held {
-                self.receive_share(cx);
+                if !panel.peer.as_ref().unwrap().inbox {
+                    self.receive_share(cx);
+                }
             } else {
                 panel.code.edit(k, cx);
                 if panel.code.text.len() > 8 || !panel.code.text.bytes().all(|b| b.is_ascii_digit())
@@ -123,21 +127,30 @@ impl Workspace {
         }
         cx.notify();
     }
-    fn send_share(&mut self, cx: &mut Context<Self>) {
+    fn send_share(&mut self, inbox: bool, cx: &mut Context<Self>) {
         let Some(p) = self.ops.share.as_mut() else {
             return;
         };
         let Some(&net) = p.nets.get(p.index) else {
             return;
         };
-        if p.busy || p.paths.is_empty() || p.sending.is_some() {
+        if p.busy || (!inbox && p.paths.is_empty()) || p.sending.is_some() {
             return;
         }
         let paths = p.paths.clone();
-        let job = p.begin("Preparing a temporary copy…");
+        let folder = p.folder.clone();
+        let job = p.begin(if inbox {
+            "Opening inbox…"
+        } else {
+            "Preparing a temporary copy…"
+        });
         let work = job.clone();
         let task = cx.background_spawn(async move {
-            let session = share::start(&paths, net, work)?;
+            let session = if inbox {
+                share::inbox(folder, net, work)?
+            } else {
+                share::start(&paths, net, work)?
+            };
             let qr = share::qr(&session.url)?;
             Ok::<_, std::io::Error>((session, qr))
         });
@@ -162,6 +175,88 @@ impl Workspace {
             });
         })
         .detach();
+        cx.notify();
+    }
+    fn push_share(&mut self, clipboard: bool, cx: &mut Context<Self>) {
+        let Some(p) = self.ops.share.as_mut().filter(|p| !p.busy) else {
+            return;
+        };
+        let Some(peer) = p.peer.clone().filter(|peer| peer.inbox) else {
+            return;
+        };
+        let text = if clipboard {
+            let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
+                p.fail("Copy some plain text first.");
+                cx.notify();
+                return;
+            };
+            Some(text)
+        } else {
+            None
+        };
+        let paths = p.paths.clone();
+        let pin = p.code.text.clone();
+        let job = p.begin(if clipboard {
+            "Sending clipboard text…"
+        } else {
+            "Preparing and sending selection…"
+        });
+        let work = job.clone();
+        let task = cx.background_spawn(async move { peer.push(&pin, &paths, text, &work) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                let Some(p) = s.ops.share.as_mut().filter(|p| Arc::ptr_eq(&p.job, &job)) else {
+                    return;
+                };
+                p.busy = false;
+                match result {
+                    Ok(()) => {
+                        if p.trust {
+                            s.ops.trusted_inbox = Some((
+                                p.peer.clone().unwrap(),
+                                p.code.text.clone(),
+                                std::time::Instant::now(),
+                            ));
+                        } else {
+                            p.code = field(String::new())
+                        }
+                        p.message = "Sent. The recipient can now review it on their device.".into();
+                    }
+                    Err(e) => p.fail(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    fn review_share(&mut self, id: &str, accept: bool, cx: &mut Context<Self>) {
+        let Some(p) = self.ops.share.as_mut() else {
+            return;
+        };
+        let Some((session, _)) = &p.sending else {
+            return;
+        };
+        p.error = false;
+        match session.review(id, accept) {
+            Ok(Some(text)) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                p.message = "Text copied to clipboard.".into();
+            }
+            Ok(None) if accept => {
+                p.message = format!("Saved in {}", p.folder.display());
+                for pane in &self.panes {
+                    pane.update(cx, |b, cx| {
+                        if b.current().history.current() == p.folder {
+                            b.refresh(cx)
+                        }
+                    });
+                }
+            }
+            Ok(None) => p.message = "Transfer discarded.".into(),
+            Err(e) => p.fail(e),
+        }
         cx.notify();
     }
     fn receive_share(&mut self, cx: &mut Context<Self>) {
@@ -209,6 +304,20 @@ impl Workspace {
 }
 
 impl Panel {
+    fn select_peer(&mut self, peer: &Peer, trusted: &Option<(Peer, String, std::time::Instant)>) {
+        self.peer = Some(peer.clone());
+        let remembered = trusted
+            .as_ref()
+            .filter(|(other, _, at)| other == peer && at.elapsed().as_secs() < 900);
+        self.trust = remembered.is_some();
+        self.code = field(
+            remembered
+                .map(|(_, pin, _)| pin.clone())
+                .unwrap_or_default(),
+        );
+        self.message.clear();
+        self.error = false;
+    }
     fn stop(&mut self, cx: &mut Context<Workspace>) {
         if let Some((_, image)) = self.sending.take() {
             cx.drop_image(image, None);
@@ -247,12 +356,14 @@ impl Panel {
                         div()
                             .text_xl()
                             .font_weight(FontWeight::BOLD)
-                            .child("FilePika Share"),
+                            .child("FilePika Connect"),
                     )
                     .child(
                         button(
                             "close-share",
-                            if self.sending.is_some() {
+                            if self.sending.as_ref().is_some_and(|(s, _)| s.is_inbox()) {
+                                "Close inbox"
+                            } else if self.sending.is_some() {
                                 "Stop sharing"
                             } else if self.busy {
                                 "Cancel"
@@ -274,18 +385,71 @@ impl Panel {
                     .child(img(qr.clone()).size(px(212.)).flex_shrink_0())
                     .child(div().flex_1().min_w_0().flex().flex_col().gap_2()
                         .child("Scan on the same Wi-Fi")
-                        .child(note(format!("{} · expires in {}:{:02}",view::bytes(session.size()),left/60,left%60)))
+                        .child(note(format!("{} · expires in {}:{:02}",if session.is_inbox(){"Receive".to_string()}else{view::bytes(session.size())},left/60,left%60)))
                         .child(button("share-link","Copy link",t).bg(rgb(t.active)).on_click(cx.listener(|s,_,_,cx|{
                             if let Some(p)=&mut s.ops.share && let Some((session,_))=&p.sending{
                                 cx.write_to_clipboard(ClipboardItem::new_string(session.url.clone()));
-                                p.message="Link copied. Anyone with the link on this network can download.".into();cx.notify();
+                                p.message=if session.is_inbox(){"Link copied. Anyone with it on this network can upload."}else{"Link copied. Anyone with it on this network can download."}.into();cx.notify();
                             }
                         })))
                         .child(note(if session.discoverable{format!("Nearby ID · {}",session.id)}else{"Discovery unavailable. Use QR or link.".into()}))
                         .when(session.discoverable,|el|el.child(div().text_lg().text_color(rgb(t.accent)).child(format!("Code   {}",session.pin()))))
-                        .child(note(format!("Sent {} · {} completed",view::bytes(session.sent()),session.completed())))))
+                        .child(note(if session.is_inbox(){"Close to discard unsaved transfers.".into()}else{format!("Sent {} · {} completed",view::bytes(session.sent()),session.completed())}))))
                 .child(note("Temporary HTTPS certificate. Check its SHA-256 fingerprint if your browser shows a warning.".into()))
                 .child(note(format!("{}\n{}",&session.fingerprint[..32],&session.fingerprint[32..])));
+            if session.is_inbox() {
+                card =
+                    card.child(note(format!("Destination · {}", self.folder.display())).truncate());
+                if let Some(o) = session.offer() {
+                    let ready = o.received == o.size;
+                    let id = o.id.clone();
+                    card =
+                        card.child(
+                            div()
+                                .rounded_md()
+                                .bg(rgb(t.surface))
+                                .p_3()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(div().truncate().child(if o.text {
+                                    format!("Clipboard text · {}", o.preview)
+                                } else {
+                                    o.name
+                                }))
+                                .child(note(format!(
+                                    "{} of {} · Only accept items you expect",
+                                    view::bytes(o.received),
+                                    view::bytes(o.size)
+                                )))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap_2()
+                                        .when(ready, |row| {
+                                            row.child(
+                                                button(
+                                                    "inbox-accept",
+                                                    if o.text { "Copy text" } else { "Save file" },
+                                                    t,
+                                                )
+                                                .bg(rgb(t.active))
+                                                .on_click(cx.listener(move |s, _, _, cx| {
+                                                    s.review_share(&id, true, cx)
+                                                })),
+                                            )
+                                        })
+                                        .child(button("inbox-discard", "Discard", t).on_click(
+                                            cx.listener(move |s, _, _, cx| {
+                                                s.review_share(&o.id, false, cx)
+                                            }),
+                                        )),
+                                ),
+                        );
+                } else {
+                    card = card.child("Waiting for a file or clipboard text…");
+                }
+            }
         } else if self.busy {
             let (done, total) = self.job.progress();
             if total > 0 {
@@ -300,15 +464,63 @@ impl Panel {
             if let Some(peer) = &self.peer {
                 card = card
                     .child(format!(
-                        "Match ID {} with the sender before entering the code.",
+                        "Verify ID {} on the other screen before entering its code.",
                         peer.id()
                     ))
-                    .child(self.code.input(t))
-                    .child(
+                    .child(self.code.input(t));
+                if peer.inbox {
+                    card = card
+                        .child(note(format!(
+                            "{} selected · Clipboard sends plain text only (64 KiB max).",
+                            self.paths.len()
+                        )))
+                        .child(
+                            button(
+                                "trust-inbox",
+                                if self.trust {
+                                    "Trusted for this session · Forget"
+                                } else {
+                                    "Trust this inbox for this session"
+                                },
+                                t,
+                            )
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                if let Some(p) = &mut s.ops.share {
+                                    p.trust = !p.trust;
+                                    if !p.trust {
+                                        s.ops.trusted_inbox = None;
+                                        p.code = field(String::new());
+                                    }
+                                    cx.notify();
+                                }
+                            })),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .when(!self.paths.is_empty(), |row| {
+                                    row.child(
+                                        button("push-files", "Send selection", t)
+                                            .bg(rgb(t.active))
+                                            .on_click(
+                                                cx.listener(|s, _, _, cx| s.push_share(false, cx)),
+                                            ),
+                                    )
+                                })
+                                .child(
+                                    button("push-text", "Send clipboard text", t).on_click(
+                                        cx.listener(|s, _, _, cx| s.push_share(true, cx)),
+                                    ),
+                                ),
+                        );
+                } else {
+                    card = card.child(
                         button("share-download", "Receive file", t)
                             .bg(rgb(t.active))
                             .on_click(cx.listener(|s, _, _, cx| s.receive_share(cx))),
                     );
+                }
             } else {
                 let mut list = div()
                     .id("nearby")
@@ -318,10 +530,13 @@ impl Panel {
                     .flex_col()
                     .gap_1();
                 if discovery.peers.is_empty() {
-                    list = list.child("Looking for nearby shares on this network…");
+                    list = list.child(
+                        "Looking for devices… Open an inbox or start sharing on another device.",
+                    );
                 }
                 for (i, peer) in discovery.peers.iter().enumerate() {
                     let peer = peer.clone();
+                    let target = peer.clone();
                     list = list.child(
                         div()
                             .id(("peer", i))
@@ -330,10 +545,34 @@ impl Panel {
                             .cursor_pointer()
                             .bg(rgb(t.surface))
                             .hover(move |el| el.bg(rgb(t.hover)))
-                            .child(format!("{}   ·   {}", peer.id(), peer.address.ip()))
+                            .child(format!(
+                                "{}   ·   {}   ·   {}",
+                                if peer.inbox {
+                                    "Send / drop files"
+                                } else {
+                                    "Receive"
+                                },
+                                peer.id(),
+                                peer.address.ip()
+                            ))
+                            .when(target.inbox, |el| {
+                                el.drag_over::<ExternalPaths>(move |style, _, _, _| {
+                                    style.bg(rgb(t.active))
+                                })
+                                .on_drop(cx.listener(
+                                    move |s, paths: &ExternalPaths, _, cx| {
+                                        cx.stop_propagation();
+                                        if let Some(p) = &mut s.ops.share {
+                                            p.paths = paths.paths().to_vec();
+                                            p.select_peer(&target, &s.ops.trusted_inbox);
+                                            cx.notify();
+                                        }
+                                    },
+                                ))
+                            })
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 if let Some(p) = &mut s.ops.share {
-                                    p.peer = Some(peer.clone());
+                                    p.select_peer(&peer, &s.ops.trusted_inbox);
                                     cx.notify();
                                 }
                             })),
@@ -368,10 +607,11 @@ impl Panel {
                 list = list.child(format!("And {} more items", self.paths.len() - 100));
             }
             if self.paths.is_empty() {
-                list = list.child("Select files or drag them onto FilePika Share in the sidebar.");
+                list =
+                    list.child("Select files or drag them onto FilePika Connect in the sidebar.");
             }
             card=card.child(format!("{} selected · Folders and groups travel as a ZIP",self.paths.len())).child(list)
-                .child(note("Use a trusted network. Starting a share advertises a nearby ID for 15 minutes. Anyone on this network with the link or code can download the selection, including hidden files in folders.".into()));
+                .child(note("On trusted networks only. For 15 minutes, anyone with the code or link can download a share (including hidden files) or upload to an open inbox. Uploads use temporary space in this folder (up to 16 GiB). Review before saving.".into()));
             if let Some(net) = self.nets.get(self.index) {
                 card = card.child(
                     div()
@@ -390,20 +630,24 @@ impl Panel {
                             ))
                         }),
                 );
-                card =
-                    card.child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .when(!self.paths.is_empty(), |row| {
-                                row.child(
-                                    button("share-start", "Start sharing", t)
-                                        .bg(rgb(t.active))
-                                        .on_click(cx.listener(|s, _, _, cx| s.send_share(cx))),
-                                )
-                            })
-                            .child(button("share-receive", "Receive nearby", t).on_click(
-                                cx.listener(|s, _, _, cx| {
+                card = card.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .when(!self.paths.is_empty(), |row| {
+                            row.child(
+                                button("share-start", "Start sharing", t)
+                                    .bg(rgb(t.active))
+                                    .on_click(cx.listener(|s, _, _, cx| s.send_share(false, cx))),
+                            )
+                        })
+                        .child(
+                            button("inbox-start", "Open inbox", t)
+                                .on_click(cx.listener(|s, _, _, cx| s.send_share(true, cx))),
+                        )
+                        .child(
+                            button("share-receive", "Nearby devices", t).on_click(cx.listener(
+                                |s, _, _, cx| {
                                     if let Some(p) = &mut s.ops.share {
                                         p.message.clear();
                                         match Discovery::start(p.nets[p.index]) {
@@ -412,9 +656,10 @@ impl Panel {
                                         }
                                         cx.notify();
                                     }
-                                }),
+                                },
                             )),
-                    );
+                        ),
+                );
             }
         }
         if !self.message.is_empty() {

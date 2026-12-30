@@ -148,17 +148,28 @@ Select one or more local files of the same category and right-click **Convert to
 
 Choose an output folder or save beside each original. A merge defaults to the first document's folder. Existing names get a numbered suffix. **Cancel** stops at the next processing checkpoint and keeps completed outputs. The results list shows saved paths and any errors.
 
-## FilePika Share
+## FilePika Connect
 
 Transfer selected files over a trusted local IPv4 network without a cloud account. Both devices must be on the same subnet. A guest Wi-Fi network that isolates devices can prevent transfers.
 
-1. Select files or folders and open **FilePika Share** from the right-click menu, sidebar or command palette. You can also drop items onto the sidebar entry or press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS).
+### Send to an inbox
+
+1. On the receiving computer, open a local folder and choose **FilePika Connect → Open inbox**. Keep this panel open for up to 15 minutes.
+2. On another computer, select files or folders and choose **FilePika Connect → Nearby devices**. Choose a **Send / drop files** row or drop files from your operating system onto it. Compare the ID on both screens, enter the receiver's eight-digit code and click **Send selection** or **Send clipboard text**. Optional trust remembers the last paired inbox in this window for the session. Use **Forget** to clear it.
+3. On Android or iOS, scan the inbox QR instead. Verify the temporary certificate fingerprint before sending a file or pasting text. Anyone on the subnet with the link can upload.
+4. Review the incoming item on the computer. **Save file** preserves existing files. **Copy text** replaces the clipboard. **Discard** clears the slot. Closing the inbox discards pending items.
+
+One upload at a time, up to 16 GiB per file or 64 KiB of plain text. File uploads use temporary disk space in the destination folder before approval. Text stays in memory until copied. Uploads retry interrupted chunks within the live session. After cancellation or exhausted retries, discard any partial item and start again. Desktop transfers also verify SHA-256. No account or internet connection is needed.
+
+### Share a download
+
+1. Select files or folders and open **FilePika Connect** from the right-click menu, sidebar or command palette. You can also drop items onto the sidebar entry or press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS).
 2. Review the selection and network address. Choose **Change network** if you have several adapters. **Start sharing** prepares a temporary copy. A single file keeps its name. Folders and multiple items become one ZIP, including hidden contents. Allow enough temporary disk space.
 3. Keep the panel open during the transfer. **Stop sharing** or **Esc** ends access immediately. The link and code expire after 15 minutes, including for transfers still running.
 
 **Phone or tablet** — Scan the QR code or use **Copy link**. Open the local HTTPS page and tap **Download**. No mobile app is required. The temporary certificate is self-signed, so a browser may display a warning. Compare its SHA-256 fingerprint with the sender's panel. If you cannot verify the certificate, cancel the download. Keep the QR code and link private. Anyone on the subnet who has the link can download while it is active.
 
-**Another desktop** — Open the destination folder in FilePika, choose **FilePika Share → Receive nearby**, and match the displayed ID with the sender. Enter the sender's eight-digit code and choose **Receive file**. Five incorrect entries lock code access until the sender starts a new share. FilePika retries interrupted transfers within the session, verifies the SHA-256 digest and saves the file without overwriting an existing item. Desktop downloads are limited to 16 GiB. ZIPs stay compressed.
+**Another desktop** — Open the destination folder in FilePika, choose **FilePika Connect → Nearby devices**, and match the displayed ID with the sender. Enter the sender's eight-digit code and choose **Receive file**. Five incorrect entries lock code access until the sender starts a new share. FilePika retries interrupted transfers within the session, verifies the SHA-256 digest and saves the file without overwriting an existing item. Desktop downloads are limited to 16 GiB. ZIPs stay compressed.
 
 If discovery is unavailable, check local network permissions and whether the network permits mDNS. The QR code and link work independently of discovery. Sharing supports downloads from the sender only.
 
@@ -582,7 +593,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
-| FilePika Share | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
+| FilePika Connect | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |
 | Filter names in this folder | Start typing |
 | Move the selection | <kbd>↑</kbd> or <kbd>↓</kbd> |

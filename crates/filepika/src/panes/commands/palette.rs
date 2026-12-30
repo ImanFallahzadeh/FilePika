@@ -102,7 +102,7 @@ impl Workspace {
                 Studio,
             );
             add(
-                "FilePika Share · Nearby devices and QR code",
+                "FilePika Connect · Share, clipboard and QR code",
                 "Ctrl+Shift+S",
                 Share,
             );

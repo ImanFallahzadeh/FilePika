@@ -49,6 +49,7 @@ pub(super) struct Operations {
     developer: Option<developer::Panel>,
     studio: Option<studio::Panel>,
     share: Option<sharing::Panel>,
+    trusted_inbox: Option<(crate::share::Peer, String, std::time::Instant)>,
     quick: Option<quick::Look>,
     gallery: Option<gallery::Panel>,
     encryption: Option<encryption::Dialog>,
@@ -1304,7 +1305,7 @@ impl Workspace {
             {
                 options.push(("Convert to…", "Ctrl+Shift+M", None));
             }
-            options.push(("FilePika Share", "Ctrl+Shift+S", None));
+            options.push(("FilePika Connect", "Ctrl+Shift+S", None));
             let encrypted = count == 1 && !folder && encryption::is_age(&tab.selected_paths()[0]);
             options.push((
                 if encrypted {
@@ -1380,7 +1381,7 @@ impl Workspace {
                             s.open_studio(cx);
                             return;
                         }
-                        if label == "FilePika Share" {
+                        if label == "FilePika Connect" {
                             s.open_share(None, cx);
                             return;
                         }

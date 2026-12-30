@@ -6,6 +6,7 @@ use ureq::tls::{Certificate, RootCerts, TlsConfig};
 const KIND: &str = "_filepika._tcp.local.";
 #[derive(Clone, PartialEq, Eq)]
 pub struct Peer {
+    pub inbox: bool,
     pub address: SocketAddrV4,
     pub(super) der: Vec<u8>,
 }
@@ -34,6 +35,9 @@ fn service(peer: &Peer) -> mdns_sd::Result<ServiceInfo> {
             format!("cert{i}"),
             String::from_utf8_lossy(part).into_owned(),
         );
+    }
+    if peer.inbox {
+        props.insert("mode".into(), "inbox".into());
     }
     let name = format!("filepika-{}", peer.id());
     ServiceInfo::new(
@@ -91,6 +95,7 @@ impl Discovery {
                     let peer = Peer {
                         address: SocketAddrV4::new(ip, info.get_port()),
                         der,
+                        inbox: info.get_property_val_str("mode") == Some("inbox"),
                     };
                     if info.get_fullname() != format!("filepika-{}.{KIND}", peer.id()) {
                         continue;
@@ -130,6 +135,7 @@ impl Peer {
                 .tls_config(tls)
                 .proxy(None)
                 .max_redirects(0)
+                .timeout_send_body(Some(Duration::from_secs(30)))
                 .timeout_connect(Some(Duration::from_secs(6)))
                 .timeout_recv_response(Some(Duration::from_secs(12)))
                 .timeout_per_read(Some(Duration::from_secs(30)))

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FilePika Connect</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;background:radial-gradient(ellipse at top,#39291d,#111318 62%);color:#f9f6f3;font:16px system-ui;display:grid;place-items:center}
+main{width:min(92%,26rem);padding:1.6rem;border-radius:1.6rem;border:1px solid #ffffff22;background:#1a1c22}
+strong,output{color:#ffad65}h1{font-size:1.45rem}p,small{color:#b6bac5;line-height:1.6}
+input,textarea,button,progress{width:100%;margin:.6rem 0;accent-color:#ffac62}
+button,textarea{padding:.9rem;background:#272a33;color:white;font:inherit;border:0;border-radius:.8rem}
+button{background:#ffac62;color:#241505;font-weight:700}button:disabled{opacity:.45}
+</style>
+<main>
+<strong>FilePika Connect</strong>
+<h1>Send to this computer</h1>
+<p>Send one file or paste text. The receiver decides whether to keep it.</p>
+<input id="file" type="file" aria-label="Choose file">
+<button id="send">Send file</button>
+<textarea id="note" placeholder="Paste text here" aria-label="Text to send"></textarea>
+<button id="copy">Send text</button>
+<progress value="0"></progress>
+<output aria-live="polite">Ready</output>
+<p><small>Stay on this Wi-Fi and keep both screens open. Limit 16 GiB per file or 64 KiB of text.</small></p>
+</main>
+<script>
+const find = selector => document.querySelector(selector)
+const encode = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
+const statusLine = find('output'), progress = find('progress')
+async function send(blob, text) {
+  if (!blob || (text && !blob.size)) return statusLine.value = 'Choose a file or paste some text.'
+  if (blob.size > (text ? 65536 : 16*1024**3)) return statusLine.value = 'Too large for this inbox.'
+  const headers = {
+    'X-Id': encode(crypto.getRandomValues(new Uint8Array(16))),
+    'X-Name': encode(new TextEncoder().encode(text ? 'Clipboard.txt' : blob.name)),
+    'X-Size': String(blob.size), 'X-Kind': text ? 'text' : 'file'
+  }
+  const buttons = document.querySelectorAll('button')
+  buttons.forEach(b => b.disabled = true)
+  progress.value = 0
+  try {
+    const chunk = 2*1024*1024
+    for (let offset = 0; offset < blob.size || offset === 0; offset += chunk) {
+      headers['X-Offset'] = String(offset)
+      let response
+      for (let attempt = 0; attempt < 4; attempt++) {
+        statusLine.value = attempt ? 'Reconnecting…' : 'Sending…'
+        try {
+          response = await fetch('upload', { method:'POST', headers, body:blob.slice(offset, offset+chunk), redirect:'error' })
+          break
+        } catch (e) {
+          if (attempt === 3) throw Error('Connection lost. Discard any partial transfer on the computer and retry.')
+          await new Promise(resolve => setTimeout(resolve, 800*(attempt+1)))
+        }
+      }
+      if (!response.ok) throw Error(response.status === 409 ? 'Inbox busy. Save or discard the previous item first.' : 'Transfer refused. Check the file name and inbox.')
+      progress.value = Math.min(1,(offset+chunk)/Math.max(1,blob.size))
+    }
+    statusLine.value = 'Sent. Review it in FilePika.'
+    if (text) find('#note').value = ''
+    else find('#file').value = ''
+  } catch (e) { statusLine.value = e.message }
+  finally { buttons.forEach(b => b.disabled = false) }
+}
+find('#send').onclick = () => send(find('#file').files[0], false)
+find('#copy').onclick = () => send(new Blob([find('#note').value]), true)
+</script>
+</html>

@@ -91,14 +91,12 @@ fn range(value: &str, size: u64) -> Option<(u64, u64)> {
     (start <= last).then_some((start, last + 1))
 }
 
-fn serve(data: &[u8], out: &mut impl Write, state: &State) -> io::Result<()> {
+fn serve(data: &[u8], out: &mut (impl Write + Read), state: &State) -> io::Result<()> {
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut req = httparse::Request::new(&mut headers);
-    if !matches!(req.parse(data), Ok(httparse::Status::Complete(_)))
-        || !matches!(req.method, Some("GET" | "HEAD"))
-    {
+    let Ok(httparse::Status::Complete(start)) = req.parse(data) else {
         return empty(out, "400 Bad Request");
-    }
+    };
     if !state.live() {
         return empty(out, "410 Gone");
     }
@@ -111,7 +109,54 @@ fn serve(data: &[u8], out: &mut impl Write, state: &State) -> io::Result<()> {
             .map(|h| h.value)
     };
     let root = format!("/{}/", state.token);
-    let file = &state.file;
+    if let Some(inbox) = &state.inbox {
+        if path == root && req.method == Some("GET") {
+            let page = include_str!("inbox.html");
+            return write!(
+                out,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'\r\nConnection: close\r\n\r\n{page}",
+                page.len()
+            );
+        }
+        if req.method != Some("POST") || header("transfer-encoding").is_some() {
+            return empty(out, "400 Bad Request");
+        }
+        if path == "/upload" || path == "/pair" {
+            if let Some(error) = check_pin(state, header("x-filepika-code")) {
+                return empty(out, error);
+            }
+            if path == "/pair" {
+                return empty(out, "204 No Content");
+            }
+            if header("x-sha256").is_none_or(|v| v.is_empty()) {
+                return empty(out, "400 Bad Request");
+            }
+        } else if path != format!("{root}upload") {
+            return empty(out, "404 Not Found");
+        }
+        let field = |key: &str| {
+            header(key)
+                .and_then(|v| std::str::from_utf8(v).ok())
+                .unwrap_or("")
+        };
+        let Ok(len) = field("content-length").parse::<usize>() else {
+            return empty(out, "411 Length Required");
+        };
+        if len > connect::CHUNK {
+            return empty(out, "413 Payload Too Large");
+        }
+        let mut body = vec![0; len];
+        (&data[start..]).chain(&mut *out).read_exact(&mut body)?;
+        if !state.live() {
+            return empty(out, "410 Gone");
+        }
+        let status = inbox.append(field, &body);
+        return empty(out, status);
+    }
+    if !matches!(req.method, Some("GET" | "HEAD")) {
+        return empty(out, "400 Bad Request");
+    }
+    let file = state.file.as_ref().unwrap();
     if path == root {
         let safe = file
             .name
@@ -132,15 +177,8 @@ fn serve(data: &[u8], out: &mut impl Write, state: &State) -> io::Result<()> {
         return Ok(());
     }
     if path == "/receive" {
-        if state.failures.load(Ordering::Relaxed) >= 5 {
-            return empty(out, "429 Too Many Requests");
-        }
-        let Some(pin) = header("x-filepika-code") else {
-            return empty(out, "403 Forbidden");
-        };
-        if pin != state.pin.as_bytes() {
-            state.failures.fetch_add(1, Ordering::Relaxed);
-            return empty(out, "403 Forbidden");
+        if let Some(error) = check_pin(state, header("x-filepika-code")) {
+            return empty(out, error);
         }
     } else if path != format!("{root}download") {
         return empty(out, "404 Not Found");
@@ -206,4 +244,17 @@ fn serve(data: &[u8], out: &mut impl Write, state: &State) -> io::Result<()> {
         state.completed.fetch_add(1, Ordering::Relaxed);
     }
     Ok(())
+}
+
+fn check_pin(state: &State, pin: Option<&[u8]>) -> Option<&'static str> {
+    if state.failures.load(Ordering::Relaxed) >= 5 {
+        return Some("429 Too Many Requests");
+    }
+    if pin != Some(state.pin.as_bytes()) {
+        if pin.is_some() {
+            state.failures.fetch_add(1, Ordering::Relaxed);
+        }
+        return Some("403 Forbidden");
+    }
+    None
 }
