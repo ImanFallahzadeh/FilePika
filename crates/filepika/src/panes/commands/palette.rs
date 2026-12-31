@@ -35,6 +35,10 @@ enum PaletteAction {
     Gallery,
     Assistant,
     Vault,
+    Shelf,
+    ClipboardHistory,
+    AddShelf,
+    Parts,
     Plugins,
     Encryption,
     Automation,
@@ -128,6 +132,22 @@ impl Workspace {
                 "Ctrl+Shift+U",
                 Vault,
             );
+            add("FilePika Shelf", "Ctrl+Shift+Space", Shelf);
+            add("Clipboard history · Files", "", ClipboardHistory);
+            if count > 0 {
+                add("Add to Shelf", "", AddShelf)
+            }
+            if count == 1 && !tab.selected_entries()[0].folder {
+                add(
+                    if parts::manifest(&tab.selected_paths()[0]) {
+                        "Merge parts · FilePika.fpsplit"
+                    } else {
+                        "Split file · Numbered parts"
+                    },
+                    "",
+                    Parts,
+                );
+            }
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
             add("Open terminal here", "Ctrl+`", Terminal(false));
@@ -259,6 +279,10 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Shelf => self.show_shelf(false, cx),
+            ClipboardHistory => self.show_shelf(true, cx),
+            AddShelf => self.add_selection(cx),
+            Parts => self.open_parts(cx),
             Vault => self.open_vault(cx),
             Assistant => self.open_assistant(cx),
             Studio => self.open_studio(cx),

@@ -19,11 +19,13 @@ mod instant;
 mod network;
 mod organize;
 mod palette;
+mod parts;
 mod plugins;
 mod properties;
 mod queue;
 mod quick;
 mod sharing;
+mod shelf;
 mod storage_center;
 mod studio;
 mod terminal;
@@ -82,6 +84,8 @@ pub(super) struct Operations {
     analysis: Option<analysis::Dialog>,
     prompt: Option<Prompt>,
     properties: Option<properties::Properties>,
+    parts: Option<parts::Dialog>,
+    shelf: shelf::State,
     running: Option<Active>,
     queue: queue::Queue,
     conflict: Option<conflict::Dialog>,
@@ -241,6 +245,10 @@ impl Workspace {
         #[cfg(all(target_os = "linux", not(test)))]
         if k.key == "escape" {
             native::cancel();
+        }
+        if self.ops.parts.is_some() {
+            self.parts_key(e, cx);
+            return;
         }
         if self.ops.vault.is_some() {
             self.vault_key(e, cx);
@@ -429,7 +437,22 @@ impl Workspace {
             }
             return;
         }
+        if self.shelf_key(e, cx) {
+            return;
+        }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.modifiers.shift && k.key == "space" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    if self.ops.shelf.visible {
+                        self.ops.shelf.visible = false;
+                        cx.notify()
+                    } else {
+                        self.show_shelf(false, cx)
+                    }
+                }
+                return;
+            }
             if k.modifiers.shift && k.key == "u" {
                 cx.stop_propagation();
                 if !e.is_held {
@@ -686,6 +709,7 @@ impl Workspace {
         if cmd == Command::Paste {
             match self.ops.system.paste(&self.ops.clipboard) {
                 Ok(Some((sources, mode))) => {
+                    self.ops.shelf.remember(&(sources.clone(), mode), cx);
                     self.ops.clipboard = Some((sources.clone(), mode));
                     self.transfer(sources, parent, mode, true, cx);
                 }
@@ -736,6 +760,7 @@ impl Workspace {
                     self.ops.failed = true;
                     self.ops.status = format!("FilePika only · Clipboard unavailable: {e}");
                 }
+                self.ops.shelf.remember(&files, cx);
                 self.ops.clipboard = Some(files);
             }
             Command::Rename | Command::Trash => {
@@ -1189,6 +1214,7 @@ impl Workspace {
             }
         }
         if !moves.is_empty() || !removed.is_empty() {
+            self.ops.shelf.reconcile(&moves, &removed);
             cx.global_mut::<Library>().reconcile(&moves, &removed);
         }
         for pane in &self.panes {
@@ -1328,6 +1354,18 @@ impl Workspace {
             if count == 2 && tab.selected_entries().iter().all(|entry| !entry.folder) {
                 options.push(("Compare files", "Shift+F7", None));
             }
+            options.push(("Add to Shelf", "", None));
+            if count == 1 && !folder {
+                options.push((
+                    if parts::manifest(&tab.selected_paths()[0]) {
+                        "Merge parts…"
+                    } else {
+                        "Split file…"
+                    },
+                    "",
+                    None,
+                ));
+            }
             options.push(("Compress…", "ZIP / 7z", None));
             if !folder
                 && tab
@@ -1413,6 +1451,14 @@ impl Workspace {
                         }
                         if label == "Convert to…" {
                             s.open_studio(cx);
+                            return;
+                        }
+                        if label == "Add to Shelf" {
+                            s.add_selection(cx);
+                            return;
+                        }
+                        if matches!(label, "Split file…" | "Merge parts…") {
+                            s.open_parts(cx);
                             return;
                         }
                         if label == "Secure Vault" {
@@ -1683,6 +1729,9 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if let Some(p) = &self.ops.parts {
+            return Some(p.card(t, cx));
+        }
         if let Some(p) = &self.ops.vault {
             return Some(p.card(
                 t,

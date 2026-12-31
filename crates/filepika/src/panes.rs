@@ -286,6 +286,7 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(Self::operation_keys))
             .child(self.command_bar(palette, cx))
             .child(self.content(cx))
+            .when_some(self.shelf_card(palette, cx), |el, card| el.child(card))
             .when(self.dashboard, |el| {
                 el.child(self.dashboard_card(palette, cx))
             })

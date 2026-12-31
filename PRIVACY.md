@@ -34,6 +34,12 @@ Opening the gallery reads visible media files, photo thumbnails and EXIF fields,
 
 Quick Look reads the selected file on your device. Images, PDFs, audio and code are decoded in the application. For video, FilePika starts local FFprobe and FFmpeg processes with the selected path and receives decoded video and audio through pipes. Media extracts its bundled tools into a temporary directory in the user cache for each video preview and removes it on normal close. The path may be visible to other local process-monitoring tools. Quick Look does not save playback positions or edit source files.
 
+### FilePika Shelf and file parts
+
+Shelf names and absolute paths are saved in plain text in `FilePika/shelves.json` in the configuration directory. Remove references or clear a shelf to forget them. File clipboard history stays in memory for the current window and is cleared when the window closes or you choose **Clear history**. FilePika records file selections when you copy, cut, paste or add files from the clipboard. It does not monitor unrelated clipboard changes. Clearing history leaves the system clipboard and saved shelves intact.
+
+Split parts contain unencrypted file data. The manifest records the original filename, sizes and SHA-256 checksum. Interrupted processes may leave temporary data in the destination folder.
+
 ### Secure Vault
 
 FilePika stores encrypted file names, folder paths and contents together in a local `.fpvault` file. The outer path, size and timestamps remain visible. Browsing and editing keep plaintext in process memory. Closing the panel cancels pending work and releases the vault when that work stops. Operating system paging and crash dumps may retain data. FilePika does not persist the passphrase or add vault entries to its history or indexes. A pasted passphrase can remain in clipboard history.
