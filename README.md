@@ -337,6 +337,14 @@ Results appear in batches and show relative locations. The scan respects the hid
 
 **Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
 
+### File integrity
+
+Select a single local file and press **Alt+Enter**. Under **File integrity · SHA-256**, each check reads the file again in the background. Close Properties to stop a scan.
+
+- **Calculate** computes the hash and checks a neighboring checksum if present. For example, `report.pdf` uses `report.pdf.sha256`. **Copy hash** copies the full 64-character value.
+- **Compare clipboard** accepts a SHA-256 value or one sha256sum line naming this file. Copy the expected value from a trusted source before comparing.
+- **Save .sha256** creates a checksum beside the file without overwriting an existing one. A matching local checksum can detect changes since you saved it. Anyone who can replace both files can also update the checksum.
+
 ## Smart Cleanup · Shift+F8
 
 Open **Smart Cleanup** from Commands, Storage Center or the disk analysis tools. Choose a scope to run a read-only scan in the background. Age means time since the last modification. FilePika cannot tell when you last used a file.

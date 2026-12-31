@@ -1,3 +1,4 @@
+mod integrity;
 use super::*;
 use filepika_core::search::{is_link, local_time, walk};
 
@@ -5,6 +6,7 @@ pub(super) struct Properties {
     path: PathBuf,
     rows: Vec<(&'static str, String)>,
     token: Arc<()>,
+    integrity: Option<integrity::Integrity>,
 }
 
 impl Workspace {
@@ -26,12 +28,13 @@ impl Workspace {
             path: path.clone(),
             rows: vec![("Status", "Reading details…".into())],
             token,
+            integrity: None,
         });
         cx.notify();
         let job = cx.background_spawn(async move {
             let meta = match std::fs::symlink_metadata(&path) {
                 Ok(m) => m,
-                Err(e) => return vec![("Error", e.to_string())],
+                Err(e) => return (vec![("Error", e.to_string())], false),
             };
             let link = is_link(&meta);
             let kind = if link {
@@ -76,16 +79,17 @@ impl Workspace {
                     "No".into()
                 },
             ));
-            rows
+            (rows, meta.is_file() && !link)
         });
 
         cx.spawn(async move |this, cx| {
-            let rows = job.await;
+            let (rows, file) = job.await;
             let _ = this.update(cx, |s, cx| {
                 if let Some(p) = &mut s.ops.properties
                     && request.ptr_eq(&Arc::downgrade(&p.token))
                 {
                     p.rows = rows;
+                    p.integrity = file.then(Default::default);
                     cx.notify();
                 }
             });
@@ -103,7 +107,7 @@ impl Workspace {
             .gap_3()
             .max_h(relative(0.90))
             .overflow_y_scroll()
-            .w(px(490.))
+            .w(px(540.))
             .p_5()
             .bg(rgb(t.canvas))
             .border_1()
@@ -124,6 +128,7 @@ impl Workspace {
                     .child(div().w(px(90.)).text_color(rgb(t.muted)).child(*label))
                     .child(div().flex_1().min_w_0().child(value.clone()))
             }))
+            .children(props.integrity.as_ref().map(|i| i.card(t, cx)))
             .child(
                 div()
                     .flex()

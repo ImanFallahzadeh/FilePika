@@ -203,7 +203,11 @@ impl Workspace {
             add("Select all", "Ctrl+A", SelectAll);
         }
         if count <= 1 {
-            add("Show properties", "Alt+Enter", Properties);
+            add(
+                "Show properties · SHA-256 checksum",
+                "Alt+Enter",
+                Properties,
+            );
         }
         if count > 0 {
             add("Copy selection", "Ctrl+C", File(Command::Copy));
