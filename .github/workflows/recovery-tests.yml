@@ -2,6 +2,10 @@ name: Recovery Center tests
 on:
   push:
     paths:
+      - "crates/filepika-core/src/operations/vault.rs"
+      - "crates/filepika/src/panes/commands/vault.rs"
+      - "crates/filepika/src/panes/commands/vault/**"
+      - "crates/filepika/src/touch_id.m"
       - "crates/filepika/src/recovery.rs"
       - "crates/filepika/src/recovery/**"
       - "crates/filepika/src/panes/commands/restore.rs"
@@ -14,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+        os: [ubuntu-24.04, macos-15-intel, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -28,6 +32,10 @@ jobs:
           sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
       - name: Check production scheduler
         run: cargo check --locked -p filepika
+      - name: Test encrypted vault storage and controls
+        run: |
+          cargo test --locked -p filepika-core vault
+          cargo test --locked -p filepika -- commands::vault
       - name: Test versioning, schedules, retention and restore
         run: cargo test --locked -p filepika -- recovery commands::restore commands::conflict
       - name: Restore an isolated temporary file from the system trash

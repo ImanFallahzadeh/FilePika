@@ -27,6 +27,7 @@ mod sharing;
 mod storage_center;
 mod studio;
 mod terminal;
+mod vault;
 use filepika_core::operations::{Control, Operation, Step, Transfer};
 use std::sync::Arc;
 
@@ -55,6 +56,9 @@ pub(super) struct Operations {
     gallery: Option<gallery::Panel>,
     assistant: Option<assistant::Panel>,
     encryption: Option<encryption::Dialog>,
+    vault: Option<vault::Panel>,
+    #[cfg(any(windows, target_os = "macos"))]
+    quick_unlock: Option<vault::biometrics::QuickUnlock>,
     plugins: Option<plugins::Dialog>,
     activity: Option<Prompt>,
     recovery: Option<restore::Panel>,
@@ -237,6 +241,10 @@ impl Workspace {
         #[cfg(all(target_os = "linux", not(test)))]
         if k.key == "escape" {
             native::cancel();
+        }
+        if self.ops.vault.is_some() {
+            self.vault_key(e, cx);
+            return;
         }
         if self.ops.conflict.is_some() {
             self.conflict_keys(e, cx);
@@ -422,6 +430,13 @@ impl Workspace {
             return;
         }
         if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+            if k.modifiers.shift && k.key == "u" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.open_vault(cx)
+                }
+                return;
+            }
             if k.modifiers.shift && k.key == "i" {
                 cx.stop_propagation();
                 if !e.is_held {
@@ -792,6 +807,7 @@ impl Workspace {
             || self.ops.gallery.is_some()
             || self.ops.assistant.is_some()
             || self.ops.encryption.is_some()
+            || self.ops.vault.is_some()
             || self.ops.plugins.is_some()
             || self.ops.archive.is_some()
             || archive_source(&parent, cx).is_some()
@@ -822,6 +838,7 @@ impl Workspace {
         if (self.ops.running.is_some() && !self.ops.queue.active())
             || self.ops.prompt.is_some()
             || self.ops.encryption.is_some()
+            || self.ops.vault.is_some()
             || self.ops.plugins.is_some()
             || self.ops.quick.is_some()
             || self.ops.gallery.is_some()
@@ -1320,6 +1337,7 @@ impl Workspace {
             {
                 options.push(("Convert to…", "Ctrl+Shift+M", None));
             }
+            options.push(("Secure Vault", "Ctrl+Shift+U", None));
             options.push(("Local AI Assistant", "Ctrl+Shift+I", None));
             options.push(("FilePika Connect", "Ctrl+Shift+S", None));
             let encrypted = count == 1 && !folder && encryption::is_age(&tab.selected_paths()[0]);
@@ -1395,6 +1413,10 @@ impl Workspace {
                         }
                         if label == "Convert to…" {
                             s.open_studio(cx);
+                            return;
+                        }
+                        if label == "Secure Vault" {
+                            s.open_vault(cx);
                             return;
                         }
                         if label == "Local AI Assistant" {
@@ -1661,6 +1683,14 @@ impl Workspace {
     }
 
     pub(super) fn dialog(&self, t: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if let Some(p) = &self.ops.vault {
+            return Some(p.card(
+                t,
+                cx,
+                #[cfg(any(windows, target_os = "macos"))]
+                self.ops.quick_unlock.as_ref(),
+            ));
+        }
         if self.ops.conflict.is_some() {
             return self.conflict_card(t, cx);
         }

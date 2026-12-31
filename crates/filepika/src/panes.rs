@@ -12,6 +12,7 @@ pub(super) enum PaneEvent {
     Automation,
     Smart(String),
     Archive(PathBuf),
+    Vault(PathBuf),
     Network,
     Share(Option<Vec<PathBuf>>),
     Settings,
@@ -108,6 +109,10 @@ impl Workspace {
                 self.open_share(paths.clone(), cx);
             }
             PaneEvent::Settings => self.open_preferences(cx),
+            PaneEvent::Vault(path) => {
+                self.focus_pane(index, window, cx);
+                self.vault_from(Some(path.clone()), cx);
+            }
             PaneEvent::Archive(path) => {
                 self.focus_pane(index, window, cx);
                 self.browse_archive(path.clone(), cx);

@@ -34,6 +34,7 @@ enum PaletteAction {
     Cleanup,
     Gallery,
     Assistant,
+    Vault,
     Plugins,
     Encryption,
     Automation,
@@ -122,6 +123,11 @@ impl Workspace {
                 "Ctrl+Shift+I",
                 Assistant,
             );
+            add(
+                "Secure Vault · Create or unlock an encrypted folder",
+                "Ctrl+Shift+U",
+                Vault,
+            );
             add("Duplicate file finder", "F8", Analyze(Mode::Duplicates));
             add("Disk usage analyzer", "F9", Analyze(Mode::Usage));
             add("Open terminal here", "Ctrl+`", Terminal(false));
@@ -197,7 +203,11 @@ impl Workspace {
             add("Select all", "Ctrl+A", SelectAll);
         }
         if count <= 1 {
-            add("Show properties", "Alt+Enter", Properties);
+            add(
+                "Show properties · SHA-256 checksum",
+                "Alt+Enter",
+                Properties,
+            );
         }
         if count > 0 {
             add("Copy selection", "Ctrl+C", File(Command::Copy));
@@ -249,6 +259,7 @@ impl Workspace {
         use PaletteAction::*;
         self.ops.palette = None;
         match action {
+            Vault => self.open_vault(cx),
             Assistant => self.open_assistant(cx),
             Studio => self.open_studio(cx),
             Share => self.open_share(None, cx),

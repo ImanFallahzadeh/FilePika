@@ -337,6 +337,14 @@ Results appear in batches and show relative locations. The scan respects the hid
 
 **Properties** opens with Alt+Enter or right-click → Properties. Select a single item or clear the selection for the current folder. Copy the full path, inspect timestamps and check the read-only flag. Folder totals include hidden items. Links and unreadable items count as skipped. Escape closes the panel and cancels a pending size scan.
 
+### File integrity
+
+Select a single local file and press **Alt+Enter**. Under **File integrity · SHA-256**, each check reads the file again in the background. Close Properties to stop a scan.
+
+- **Calculate** computes the hash and checks a neighboring checksum if present. For example, `report.pdf` uses `report.pdf.sha256`. **Copy hash** copies the full 64-character value.
+- **Compare clipboard** accepts a SHA-256 value or one sha256sum line naming this file. Copy the expected value from a trusted source before comparing.
+- **Save .sha256** creates a checksum beside the file without overwriting an existing one. A matching local checksum can detect changes since you saved it. Anyone who can replace both files can also update the checksum.
+
 ## Smart Cleanup · Shift+F8
 
 Open **Smart Cleanup** from Commands, Storage Center or the disk analysis tools. Choose a scope to run a read-only scan in the background. Age means time since the last modification. FilePika cannot tell when you last used a file.
@@ -405,6 +413,24 @@ Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2
 - **Cut and paste.** Windows exchanges the preferred move effect with Explorer. On macOS and Linux, FilePika tracks its own cut selection and offers file copies to other applications. File lists copied in other apps are imported as copies on those platforms. If publishing fails, a status message indicates that the selection is available only inside FilePika.
 - **Drop into FilePika.** Drag real files from another application onto a folder or the file list to copy them. Normal conflict checks, progress, cancellation and undo apply. Virtual attachments and plain URLs are unsupported.
 - **Drag out.** Drag a selection beyond the FilePika window and release over another application. Windows uses Shell drag and drop, macOS and Wayland use GPUI native drag sessions, and X11 uses XDND. The receiving application handles the drop. Operations performed by other apps are outside FilePika's undo history. Linux clipboard access depends on the desktop and compositor.
+
+## Secure Vault
+
+Press **Ctrl+Shift+U** (**Cmd+Shift+U** on macOS) or choose **Secure Vault** from Commands or the right-click menu.
+
+1. Open a local folder. Select files and folders to copy into a new vault, or clear the selection to start empty. Choose a vault name and enter a unique passphrase of at least 12 characters twice. Keep the passphrase somewhere safe. FilePika has no recovery key.
+2. Double-click the **.fpvault** file in FilePika or select it and use the same shortcut to unlock it. The panel shows the virtual folders in memory. Choose **Open** to enter a folder and **Up** or Backspace to return.
+3. **Add files** and **Add folder** import copies, including hidden items. **New folder** creates a virtual folder. Each change saves the entire vault. Existing names are never replaced. **Remove** needs confirmation and cannot be undone.
+4. Select an item and choose **Export plaintext** to write a normal copy outside the vault. Exports can be read by other apps. **Passphrase** changes the current vault's passphrase. Backups and previously shared copies retain their original passphrase.
+5. **Lock now** or Esc closes the panel. It also locks after five minutes without keyboard or button activity. If a vault transfer is running, the idle lock waits for it to finish. **Lock & share encrypted vault** closes it and opens FilePika Connect with the encrypted file selected. Share the passphrase separately.
+
+The vault is a single age-encrypted file containing a versioned FilePika directory and file stream. The outer filename and approximate total size are visible. FilePika streams file data and keeps the directory index in memory. Browse 100 items per page. The previous 128 MiB and 4,096-entry caps are gone. Older builds may reject larger vaults. Nesting is limited to 32 levels. Opening and saving read the full vault, and saving needs space for a second encrypted copy. Links, special files and unsupported names are rejected. Imports preserve the originals. Keep a separate backup. If another session changes the vault, lock and reopen before editing. A crash during a save can leave an empty `.fpvault.lock` directory. Remove it only after closing all writers.
+
+### Quick unlock
+
+After opening or creating a vault, select **Windows Hello** (Windows 11) or **Touch ID** (macOS) and verify with the system. For 30 minutes, reopen that vault in the same window and choose the same button to verify again. Windows may offer a Hello PIN. If verification is unavailable or cancelled, use your passphrase. Linux uses the passphrase.
+
+This option keeps the passphrase in process memory even after **Lock now** or an idle lock. Choose **Forget quick unlock**, change the passphrase or close the window to end access early. Only one vault per window can use quick unlock. You need the passphrase after restarting FilePika.
 
 ## File encryption
 
@@ -618,6 +644,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
+| Secure Vault | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> |
 | Local AI Assistant | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
 | FilePika Connect | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
 | Open terminal here | <kbd>Ctrl</kbd> + <kbd>&#96;</kbd> |

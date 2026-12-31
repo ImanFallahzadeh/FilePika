@@ -134,6 +134,17 @@ fn bundle_llm() {
 
 fn main() {
     bundle_llm();
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/touch_id.m");
+        cc::Build::new()
+            .file("src/touch_id.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("filepika_touch_id");
+        println!("cargo:rustc-link-lib=framework=LocalAuthentication");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+    }
     println!("cargo:rustc-check-cfg=cfg(bundled_ocr)");
     println!("cargo:rerun-if-env-changed=FILEPIKA_OCR_DIR");
     if let Some(dir) = std::env::var_os("FILEPIKA_OCR_DIR") {
