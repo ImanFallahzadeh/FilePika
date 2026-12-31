@@ -3,6 +3,10 @@ on:
   push:
     paths:
       - "crates/filepika/src/panes.rs"
+      - "crates/filepika/src/panes/commands/shelf.rs"
+      - "crates/filepika/src/panes/commands/shelf/**"
+      - "crates/filepika/src/panes/commands/parts.rs"
+      - "crates/filepika-core/src/operations/parts.rs"
       - "crates/filepika/src/panes/session/**"
       - "crates/filepika/src/panes/commands/properties.rs"
       - "crates/filepika/src/panes/commands/properties/**"
@@ -30,7 +34,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libvulkan-dev libssl-dev libclang-dev libdbus-1-dev libzstd-dev
-      - name: Test pane layouts, folder sync, visual diff and file integrity
-        run: |
-          cargo test --locked -p filepika -- panes::session panes::tests commands::compare commands::diff commands::properties
-          cargo test --locked -p filepika-core operations::sync
+      - name: Test panes, file properties, Shelf and split dialogs
+        run: cargo test --locked -p filepika -- panes::session panes::tests commands::compare commands::diff commands::properties commands::shelf commands::parts
+      - name: Test folder sync and split file storage
+        run: cargo test --locked -p filepika-core -- operations::sync operations::parts

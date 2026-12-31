@@ -58,6 +58,9 @@ impl Workspace {
         let paths = self.panes[self.active].read(cx).current().selected_paths();
         self.prepare_archive(action, paths, cx);
     }
+    pub(super) fn compress_shelf(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.prepare_archive(Action::Compress, paths, cx)
+    }
     fn prepare_archive(&mut self, action: Action, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if self.ops.running.is_some() || paths.is_empty() {
             return;

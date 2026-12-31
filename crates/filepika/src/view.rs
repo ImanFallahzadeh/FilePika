@@ -1127,7 +1127,7 @@ impl Browser {
             }))
     }
 }
-struct FileDrag(std::cell::OnceCell<FileDragPaths>);
+pub(crate) struct FileDrag(std::cell::OnceCell<FileDragPaths>);
 struct DragBadge {
     count: usize,
     offset: Point<Pixels>,
@@ -1152,7 +1152,7 @@ impl Render for DragBadge {
 }
 
 impl FileDrag {
-    fn paths(&self) -> Option<Vec<PathBuf>> {
+    pub(crate) fn paths(&self) -> Option<Vec<PathBuf>> {
         Some(
             self.0
                 .get()?

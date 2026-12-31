@@ -407,6 +407,23 @@ Image rotation and zoom affect the preview only. Password-protected PDFs require
 
 Media runs separate [FFmpeg](https://ffmpeg.org/) 8.1.4 executables under LGPL 2.1 or later. The Media tools link [LAME 3.100](https://lame.sourceforge.io/), [libvpx 1.15.2](https://github.com/webmproject/libvpx) and [Opus 1.5.2](https://opus-codec.org/) statically. Releases include the FFmpeg source archive, FFmpeg-LICENSE.txt, Media-codecs.tar.gz (codec sources and notices) and build-ffmpeg.sh. Codec support varies by build. To rebuild Media on the target architecture, run `bash packaging/build-ffmpeg.sh` (MINGW64 on Windows), set `FILEPIKA_MEDIA_DIR` to the absolute native path of `target/media`, then build FilePika normally. Unset it to build Standard.
 
+## FilePika Shelf and clipboard history
+
+Press **Ctrl+Shift+Space** or choose **FilePika Shelf** from the command palette. On macOS you can also use **Cmd+Shift+Space** if available. Right-click a selection and choose **Add to Shelf**, or drag files and folders from different tabs or other apps into the drop area. Duplicate paths and children already covered by a folder are included once.
+
+- **New** starts another shelf. Enter a name and press Enter. Switch with the arrows, rename a shelf, or clear its references before deleting it. Clearing a shelf leaves the originals in place.
+- **Pin** opens a floating drop target. Drag its heading to reposition it and choose **Dock** for batch actions. Whether it stays above other apps depends on the desktop window manager.
+- Navigate to the destination and use **Copy here**, **Move here** or **Compress**. **Encrypt** creates an encrypted bundle beside the first source. **Share** opens FilePika Connect for review. **Clipboard** copies the group for pasting elsewhere.
+- **Clipboard history** shows the last 30 distinct file selections copied or cut in this window, including file selections read on paste or **Add clipboard**. **Copy** restores a group as a copy even if it was originally cut. **Add** collects the group on the active shelf. Text and passwords are excluded.
+
+Shelves persist across launches and refer to live paths. Check the paths before moving files, especially after changes in other apps.
+
+## File Split & Merge
+
+Right-click a local file and choose **Split file**. Set the part size in whole MiB (default 100). FilePika writes numbered raw parts and a **FilePika.fpsplit** manifest to a new **.parts** folder beside the original. Copy that entire folder to the receiving device. The parts are unencrypted.
+
+On Windows, macOS or Linux, right-click **FilePika.fpsplit**, choose **Merge parts** and confirm the output filename. FilePika checks part sizes and verifies the reconstructed SHA-256 before publishing the file beside the manifest. Only merge a set from a trusted source. The checksum detects damage but cannot authenticate the sender. Both operations support cancellation and preserve existing files.
+
 ## System clipboard and native drag and drop
 
 - **Copy between apps.** Select files or folders and press Ctrl+C, then paste in FilePika or a compatible desktop file manager with Ctrl+V. On macOS, use Cmd instead of Ctrl. FilePika reads the current file list on paste. Plain text paths are not treated as files. During recursive search, Ctrl+V pastes query text. Use the toolbar for file paste.
@@ -644,6 +661,7 @@ FilePika remembers up to ten closed folder paths while the window is open. Reope
 | Cloud storage | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> |
 | Network drives and servers | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | File Conversion Studio | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> |
+| FilePika Shelf | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> |
 | Secure Vault | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> |
 | Local AI Assistant | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
 | FilePika Connect | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |

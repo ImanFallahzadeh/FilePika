@@ -115,10 +115,16 @@ impl Workspace {
             Mode::File
         };
         let sources = tab.selected_paths();
+        self.prepare_encryption(sources, mode, cx);
+    }
+    pub(super) fn encrypt_shelf(&mut self, sources: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.prepare_encryption(sources, Mode::Bundle, cx);
+    }
+    fn prepare_encryption(&mut self, sources: Vec<PathBuf>, mode: Mode, cx: &mut Context<Self>) {
         if sources.iter().any(|p| archive_source(p, cx).is_some()) {
             return;
         }
-        let output = match output_name(&first.path, mode) {
+        let output = match output_name(&sources[0], mode) {
             Ok(name) => name,
             Err(e) => {
                 self.ops.status = e.to_string();

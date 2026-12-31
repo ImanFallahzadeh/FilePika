@@ -6,6 +6,7 @@ pub mod conflict;
 pub mod encryption;
 pub mod network;
 mod pacing;
+pub mod parts;
 pub mod plugins;
 pub mod sync;
 pub mod vault;
