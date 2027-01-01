@@ -250,6 +250,10 @@ Official standalone builds check GitHub for newer stable releases at startup and
 
 To update manually, use **Check now** or **Check for updates** in the command palette, then **Download and install**. FilePika checks the [Ed25519 signature](CODE_SIGNING.md#desktop-update-signatures) on the release manifest before offering an update. It matches your OS, CPU and Standard or Media edition, then checks the downloaded size and SHA-256 against the signed entry before unpacking. Missing signatures and mismatches stop the update. Staging requires write access beside the installed application.
 
+**Large updates** stream to disk without a fixed package size cap on Windows, macOS and Linux. Keep room for the cached download, the verified package and any extracted files. FilePika still rejects empty packages, unexpected byte ranges and downloads whose size differs from the signed manifest.
+
+**Upgrading from v0.2.23 or earlier** — Older desktop updaters reject packages larger than 256 MiB. If your installed version cannot fetch a larger release, [download the matching edition manually](https://github.com/ImanFallahzadeh/FilePika/releases/latest) once. Linux updaters through v0.2.19 also limited the unpacked executable to 256 MiB, and v0.2.20–v0.2.23 used 384 MiB.
+
 **Interrupted downloads** resume from the saved byte when you retry the same package, even after reopening FilePika. Settings shows download progress and retry delays. Temporary network errors trigger up to four retries with 1, 2, 4 and 8 second delays. A server can request a longer wait. The package has no total time limit. Each network read has a 30–180 second timeout that adapts to observed speed and retry count. If the server ignores the requested range, FilePika starts over. The complete package must still match the signed SHA-256 digest.
 
 Keep FilePika open until installation finishes. Close and reopen it when convenient. The previous executable or macOS app bundle stays beside the new one with a versioned `.bak` suffix. You can remove that backup after confirming the new version works. Linux updates replace the executable only.
@@ -310,7 +314,7 @@ Search filters and extractive summaries work independently using English search 
 
 From the repository root, run `python packaging/llm/build.py` (use `python3` on Unix) with CMake, a native C++17 compiler, curl and tar on PATH. The build fetches pinned source and model archives, verifies their SHA-256 hashes and builds a static CPU helper. Set `FILEPIKA_LLM_DIR` to the absolute path of `target/llm` before running Cargo. Use `cargo test --locked -p filepika -- llm::` to exercise the embedded model. Development builds without this variable retain search and extractive tools. Official release builds require the bundle.
 
-Linux users upgrading from v0.2.19 or earlier may need to install the first model-enabled package manually because the older updater limits the unpacked executable to 256 MiB.
+For older Linux builds, see [large updates and manual upgrades](#updates).
 
 ## Instant Search
 

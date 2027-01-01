@@ -23,7 +23,7 @@ for (const edition of ["", "-Media"]) {
     const name = `FilePika-${target}${edition}${ext}`;
     const path = join(dir, name);
     const stat = lstatSync(path);
-    if (!stat.isFile() || !stat.size || stat.size > 256 * 1024 ** 2) {
+    if (!stat.isFile() || !Number.isSafeInteger(stat.size) || stat.size <= 0) {
       throw Error(`Invalid package: ${name}`);
     }
     const hash = createHash("sha256");

@@ -268,14 +268,6 @@ jobs:
           $check = Start-Process $exe -ArgumentList '--check-media-tools' -Wait -PassThru -WindowStyle Hidden
           if ($check.ExitCode) { throw 'Embedded media tools failed' }
           ./packaging/windows/package.ps1 -Media -Binary $exe -Version $env:VERSION -OutputDir out
-      - name: Verify updater size limits
-        run: |
-          for package in out/FilePika-*; do
-            test "$(wc -c < "$package")" -le 268435456 || { echo "Package too large for updater: $package"; exit 1; }
-          done
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            test "$(wc -c < FilePika/filepika)" -le 402653184
-          fi
       - uses: actions/upload-artifact@v4
         with:
           name: FilePika-${{ matrix.name }}

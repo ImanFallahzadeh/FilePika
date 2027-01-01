@@ -143,6 +143,9 @@ fn receive(
     progress: &impl Fn(Progress),
 ) -> Result<(), Failure> {
     status(&response)?;
+    if size == 0 || offset >= size {
+        return Err(io::Error::other("Invalid update range.").into());
+    }
     let headers = response.headers();
     if response.status() == 206 {
         let expected = format!("bytes {offset}-{}/{size}", size - 1);
@@ -178,7 +181,7 @@ fn receive(
                 )))
             };
         }
-        if offset + n as u64 > size {
+        if n as u64 > size - offset {
             file.set_len(0)?;
             return Err(io::Error::other("Oversized update package.").into());
         }
@@ -318,6 +321,19 @@ mod tests {
             .header("Content-Range", range)
             .body(Body::builder().data(b"def".to_vec()))
             .unwrap()
+    }
+
+    #[test]
+    fn large_range_uses_full_width_offsets_and_rejects_overruns() {
+        let mut file = tempfile::tempfile().unwrap();
+        let offset = u32::MAX as u64 + 1;
+        // Only the three-byte response is written. The offset is a logical range.
+        let range = format!("bytes {offset}-{}/{}", offset + 2, offset + 3);
+        receive(tail(&range), &mut file, offset, offset + 3, &|_| {}).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 3);
+        let range = format!("bytes {}-{}/{}", u64::MAX - 2, u64::MAX - 1, u64::MAX);
+        assert!(receive(tail(&range), &mut file, u64::MAX - 2, u64::MAX, &|_| {}).is_err());
+        assert_eq!(file.metadata().unwrap().len(), 0);
     }
 
     #[test]
