@@ -15,7 +15,6 @@ use std::{
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 pub const RELEASES: &str = "https://github.com/ImanFallahzadeh/FilePika/releases/latest";
 const API: &str = "https://api.github.com/repos/ImanFallahzadeh/FilePika/releases/latest";
-const MAX_SIZE: u64 = 256 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 64 * 1024;
 const PUBLIC_KEY: &[u8; 44] = include_bytes!("../../../packaging/update-public.der");
 const DOWNLOADS: &str = "https://github.com/ImanFallahzadeh/FilePika/releases/download";
@@ -126,7 +125,7 @@ fn select(release: Release, current: &str, asset: &str) -> io::Result<Option<Upd
         .and_then(|s| s.strip_prefix("sha256:").map(str::to_owned))
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or_else(|| io::Error::other("Missing release SHA-256 digest."))?;
-    if !(1..=MAX_SIZE).contains(&package.size) {
+    if package.size == 0 {
         return Err(io::Error::other("Invalid download size."));
     }
     let mut expected = [0u8; 32];
@@ -204,9 +203,9 @@ fn check_release(release: Release, current: &str, asset: &str) -> io::Result<Opt
 
 impl Update {
     fn verify_into(&self, input: impl Read, mut output: impl Write) -> io::Result<()> {
-        let mut reader = input.take(self.size + 1);
+        // Stream exactly the signed byte count, then probe for trailing data.
+        let mut reader = input.take(self.size);
         let mut hash = Sha256::new();
-        let mut count = 0;
         let mut buf = vec![0; 128 * 1024];
         loop {
             let n = reader.read(&mut buf)?;
@@ -215,9 +214,11 @@ impl Update {
             }
             hash.update(&buf[..n]);
             output.write_all(&buf[..n])?;
-            count += n as u64;
         }
-        if count != self.size || hash.finalize()[..] != self.digest {
+        if reader.limit() != 0
+            || reader.into_inner().read(&mut [0])? != 0
+            || hash.finalize()[..] != self.digest
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Download failed verification. Nothing installed.",
@@ -273,10 +274,8 @@ fn unpack(package: PathBuf, dir: &Path) -> io::Result<PathBuf> {
         if entry.path()?.as_ref() != Path::new("FilePika/filepika") {
             continue;
         }
-        // The Linux executable includes the compressed model and static inference engine.
-        const MAX_LINUX_BINARY: u64 = 384 * 1024 * 1024;
-        if !entry.header().entry_type().is_file() || !(1..=MAX_LINUX_BINARY).contains(&entry.size())
-        {
+        // The verified package digest covers the tar header and its exact length.
+        if !entry.header().entry_type().is_file() || entry.size() == 0 {
             break;
         }
         let mut file = fs::File::create_new(&path)?;
@@ -396,6 +395,43 @@ mod tests {
     }
 
     #[test]
+    fn large_packages_keep_exact_signed_lengths() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let mut r = release("v1.0.0");
+        r.assets[0].size = 0;
+        assert!(select(r, "0.2.0", "file").is_err());
+        for (os, arch) in [
+            ("windows", "x86_64"),
+            ("linux", "x86_64"),
+            ("macos", "x86_64"),
+            ("macos", "aarch64"),
+        ] {
+            for media in [false, true] {
+                let name = asset_for(os, arch, media).unwrap();
+                for size in [256 * 1024 * 1024 + 1, u32::MAX as u64 + 1, u64::MAX] {
+                    let mut r = release("v1.0.0");
+                    r.assets[0].name = name.into();
+                    r.assets[0].size = size;
+                    let bytes = serde_json::to_vec(&r).unwrap();
+                    let candidate = select(r, "0.2.0", name).unwrap().unwrap();
+                    let signed = authenticate(
+                        candidate,
+                        name,
+                        &bytes,
+                        key.sign(&bytes).as_ref(),
+                        key.public_key().as_ref(),
+                        "0.2.0",
+                    )
+                    .unwrap();
+                    assert_eq!(signed.size, size);
+                    assert!(signed.verify_into(&b"abc"[..], io::sink()).is_err());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn requires_a_trusted_signature_and_matching_metadata() {
         use ring::signature::{Ed25519KeyPair, KeyPair};
         let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
@@ -454,6 +490,13 @@ mod tests {
                 assets.push(name);
             }
         }
+        // Exercise the real Node signer with an asset just beyond the old cap.
+        let large = platform().unwrap();
+        let length = 256 * 1024 * 1024 + 1;
+        fs::File::create(root.join(large))
+            .unwrap()
+            .set_len(length)
+            .unwrap();
         let status = std::process::Command::new("node").current_dir(root)
             .args(["--input-type=module", "-e", r#"
                 import { generateKeyPairSync } from 'node:crypto';
@@ -471,6 +514,13 @@ mod tests {
         for name in assets {
             let mut r = release("v1.0.0");
             r.assets[0].name = name.into();
+            if name == large {
+                r.assets[0].size = length;
+                r.assets[0].digest = Some(
+                    "sha256:da6ce8755151acd05195db67ebce3ee0fb5f4012e71e821cc5750f3304eaf41e"
+                        .into(),
+                );
+            }
             let candidate = select(r, "0.2.0", name).unwrap().unwrap();
             let verified =
                 authenticate(candidate, name, &data, &signature, &key[12..], "0.2.0").unwrap();

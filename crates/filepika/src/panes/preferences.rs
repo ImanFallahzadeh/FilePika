@@ -500,7 +500,7 @@ impl Workspace {
                     s.updates = Updates::Installing(match event {
                         Receiving(done, size) => format!(
                             "Downloading · {}% · {} of {}",
-                            done * 100 / size,
+                            u128::from(done) * 100 / u128::from(size),
                             view::bytes(done),
                             view::bytes(size)
                         ),
