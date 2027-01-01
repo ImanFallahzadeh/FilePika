@@ -133,6 +133,24 @@ Select a JPEG and choose **Edit EXIF** to change artist, description and capture
 
 Use **Ctrl+click** (**Cmd+click** on macOS) to toggle additional photos, or **Ctrl/Cmd+A** for the current view. Choose **Optimize selection** to open Conversion Studio with the selected images and adjust format, quality and size before export.
 
+### FilePika Lens
+
+Right-click a local image and choose **FilePika Lens** to rank the other visible images in that folder. You can also open **F3**, select a photo and press **L**. The reference stays above the results while you browse. Use **Space** to preview a result or **Use as reference** to search again from that photo.
+
+- **Balanced** combines color, texture and layout. **Color** favors similar palettes and textures. **Layout** emphasizes the arrangement of light and dark regions.
+- Choose **85% or higher** to narrow the list. Scores are relative visual comparisons within the current view. Even 100% can represent different files. Use SHA-256 in Properties to check file integrity.
+- Ctrl/Cmd-click several results and choose **Add selection to Shelf** to collect them without moving the originals.
+
+Lens uses local K-means clustering on thumbnail patches and checks rotations and reflections. Similarity scores compare appearance independently of object detection. No model download or network connection is required. Direct searches include the reference and up to 999 other visible images. The gallery size and decoding limits above apply.
+
+### Objects & faces
+
+Right-click an image and choose **Detect objects & faces** for a single image. For multiple images, open **F3 → Objects & faces**. Select photos and press **D** or **Scan selection**. **Scan gallery** processes all readable images in this gallery, including photos hidden by a detection filter. The existing gallery limits apply. **Stop scan** keeps completed results.
+
+Select a label such as **face**, **person** or **dog** to filter photos. Blue boxes mark objects and green boxes mark faces. The side panel lists confidence estimates. Review results before choosing **Add selection to Shelf**. The detectors can miss objects or report false positives, especially for small or obscured faces. They do not determine anyone’s identity.
+
+Both Standard and Media include [NanoDet and YuNet](crates/filepika/assets/lens/README.md) and the Rust RTen CPU runtime on Windows, macOS and Linux. Detection works offline without installing Python, OpenCV, a model manager or GPU drivers. Open **Model licenses** to read the embedded notices. Developers can run `filepika --check-vision` to exercise both embedded models.
+
 ## File Conversion Studio
 
 Select one or more local files of the same category and right-click **Convert to…**. You can also open **File Conversion Studio** from the command palette or press **Ctrl+Shift+M** (**Cmd+Shift+M** on macOS). With nothing selected, the shortcut opens a file picker.

@@ -1,4 +1,6 @@
 //! Folder-scoped photo catalog. Location and visual fingerprints never leave memory.
+pub mod detect;
+pub mod lens;
 use crate::{
     conversion::{self, Kind},
     preview,
@@ -14,7 +16,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-const MAX: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX: u64 = 64 * 1024 * 1024;
 pub const LIMIT: usize = 1000;
 
 #[derive(Default, Clone)]

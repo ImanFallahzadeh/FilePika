@@ -132,7 +132,30 @@ fn bundle_llm() {
     println!("cargo:rustc-cfg=bundled_llm");
 }
 
+fn verify_vision_models() {
+    for (name, expected) in [
+        (
+            "nanodet",
+            "4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186",
+        ),
+        (
+            "yunet",
+            "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+        ),
+    ] {
+        let path = format!("assets/lens/{name}.onnx");
+        println!("cargo:rerun-if-changed={path}");
+        let data = std::fs::read(&path).expect("Missing bundled vision model");
+        let actual: String = Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(actual, expected, "Unexpected contents of {path}");
+    }
+}
+
 fn main() {
+    verify_vision_models();
     bundle_llm();
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {

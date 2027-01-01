@@ -1,4 +1,7 @@
 use super::*;
+use crate::gallery::lens;
+mod detection;
+mod visual;
 use crate::{
     conversion::Kind,
     gallery::{self, Item},
@@ -11,6 +14,8 @@ enum Page {
     Gallery,
     Timeline,
     Similar,
+    Lens,
+    Detect,
     Map,
 }
 struct Editor {
@@ -32,6 +37,8 @@ pub(super) struct Panel {
     status: String,
     editor: Option<Editor>,
     groups: usize,
+    lens: visual::Search,
+    scan: detection::Scan,
 }
 impl Drop for Panel {
     fn drop(&mut self) {
@@ -48,6 +55,18 @@ fn picture(mut image: image::RgbaImage) -> Arc<RenderImage> {
 }
 impl Panel {
     fn show(&mut self, page: Page) {
+        if page == Page::Detect {
+            self.show_detections();
+            return;
+        }
+        if page == Page::Lens {
+            if let Some(id) = self.focus {
+                self.find_similar(id)
+            } else {
+                self.status = "Select a photo in Gallery first.".into()
+            }
+            return;
+        }
         self.page = page;
         self.order = (0..self.items.len())
             .filter(|&i| match page {
@@ -140,6 +159,19 @@ impl Panel {
 
 impl Workspace {
     pub(super) fn open_gallery(&mut self, cx: &mut Context<Self>) {
+        self.scan_gallery(None, false, cx)
+    }
+    pub(super) fn open_lens(&mut self, cx: &mut Context<Self>) {
+        let paths = self.panes[self.active].read(cx).current().selected_paths();
+        let [path] = paths.as_slice() else { return };
+        self.scan_gallery(Some(path.clone()), false, cx)
+    }
+    pub(super) fn open_detector(&mut self, cx: &mut Context<Self>) {
+        let paths = self.panes[self.active].read(cx).current().selected_paths();
+        let [path] = paths.as_slice() else { return };
+        self.scan_gallery(Some(path.clone()), true, cx);
+    }
+    fn scan_gallery(&mut self, reference: Option<PathBuf>, detect: bool, cx: &mut Context<Self>) {
         self.ops.menu = None;
         let tab = self.panes[self.active].read(cx).current();
         if archive_source(tab.history.current(), cx).is_some() || tab.recursive {
@@ -147,14 +179,27 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let paths: Vec<_> = tab
+        let mut paths: Vec<_> = tab
             .visible
             .iter()
             .map(|&i| &tab.listing.entries[i])
-            .filter(|e| !e.folder && gallery::supported(&e.path))
+            .filter(|e| {
+                !e.folder
+                    && (!detect || reference.as_ref() == Some(&e.path))
+                    && if reference.is_some() {
+                        crate::conversion::kind(&e.path) == Some(Kind::Image)
+                    } else {
+                        gallery::supported(&e.path)
+                    }
+            })
             .take(gallery::LIMIT + 1)
             .map(|e| e.path.clone())
             .collect();
+        if let Some(path) = &reference
+            && !paths.iter().take(gallery::LIMIT).any(|p| p == path)
+        {
+            paths.insert(0, path.clone());
+        }
         let total = paths.len().min(gallery::LIMIT);
         let token = Arc::new(Control::default());
         let mut p = Panel::default();
@@ -166,6 +211,7 @@ impl Workspace {
         let (tx, rx) = async_channel::bounded(1);
         let task = cx.background_spawn(async move {
             let mut items = vec![];
+            let mut index = lens::Index::default();
             let mut batch = vec![];
             let limited = paths.len() > gallery::LIMIT;
             for (i, path) in paths.into_iter().take(total).enumerate() {
@@ -173,6 +219,7 @@ impl Workspace {
                     return None;
                 }
                 if let Ok(Some((item, thumb))) = std::panic::catch_unwind(|| gallery::read(path)) {
+                    index.0.push(thumb.as_ref().map(lens::Photo::new));
                     items.push(item.clone());
                     batch.push((item, thumb.map(picture)));
                 }
@@ -180,12 +227,13 @@ impl Workspace {
                     tx.send((i + 1, std::mem::take(&mut batch))).await.ok()?;
                 }
             }
+            index.train(&worker)?;
             let groups = gallery::group(&mut items);
             let map = items
                 .iter()
                 .any(|f| f.info.location.is_some())
                 .then(|| picture(gallery::map()));
-            Some((items, groups, map, limited))
+            Some((items, groups, map, limited, index))
         });
         cx.spawn(async move |this, cx| {
             while let Ok((count, batch)) = rx.recv().await {
@@ -211,7 +259,7 @@ impl Workspace {
                     return;
                 }
             }
-            let Some((items, groups, map, limited)) = task.await else {
+            let Some((items, groups, map, limited, index)) = task.await else {
                 return;
             };
             let _ = this.update(cx, |s, cx| {
@@ -228,7 +276,24 @@ impl Workspace {
                     p.items = items;
                     p.groups = groups;
                     p.world = map;
-                    if p.focus.is_none() {
+                    p.lens.index = index;
+                    if let Some(path) = reference {
+                        if let Some(id) = p.items.iter().position(|i| i.path == path) {
+                            if detect {
+                                if p.items[id].dimensions.is_some() {
+                                    p.choose(Some(id));
+                                    s.detect_photos(false, cx);
+                                    return;
+                                }
+                                p.status = "Image too large or unavailable for detection.".into();
+                            } else {
+                                p.find_similar(id);
+                            }
+                        } else {
+                            p.status = "Could not read the reference photo.".into();
+                        }
+                    }
+                    if p.focus.is_none() && p.page != Page::Lens {
                         p.show(Page::Gallery);
                     }
                     cx.notify();
@@ -318,6 +383,8 @@ impl Workspace {
             match k.key.as_str() {
                 "escape" => self.close_gallery(cx),
                 "space" | "enter" if !e.is_held => self.gallery_preview(cx),
+                "d" if !e.is_held && p.job.is_none() => self.detect_photos(false, cx),
+                "l" if !e.is_held && p.job.is_none() => p.show(Page::Lens),
                 "right" => p.move_by(1),
                 "left" => p.move_by(-1),
                 "up" => p.move_by(-4),
@@ -361,6 +428,12 @@ impl Panel {
                                 Page::Similar => {
                                     format!("Group {} · {}", f.group.unwrap_or(0), name(f))
                                 }
+                                Page::Detect => p.detection_caption(id),
+                                Page::Lens => format!(
+                                    "{}% · {}",
+                                    p.lens.scores[id].unwrap_or_default(),
+                                    name(f)
+                                ),
                                 Page::Timeline => f.date.clone(),
                                 _ => name(f),
                             };
@@ -527,6 +600,32 @@ impl Panel {
                 .bg(rgb(t.active))
                 .on_click(cx.listener(|s, _, _, cx| s.gallery_preview(cx))),
         );
+        if self.page == Page::Detect {
+            side = side.child(self.detection_detail(id, t));
+            if self.job.is_none() {
+                side = side.child(
+                    button("detect-shelf", "Add selection to Shelf", t)
+                        .on_click(cx.listener(|s, _, _, cx| s.collect_matches(cx))),
+                );
+            }
+        }
+        if self.page == Page::Lens {
+            side = side
+                .child(
+                    button("lens-again", "Use as reference", t).on_click(cx.listener(
+                        move |s, _, _, cx| {
+                            if let Some(p) = &mut s.ops.gallery {
+                                p.find_similar(id);
+                                cx.notify()
+                            }
+                        },
+                    )),
+                )
+                .child(
+                    button("lens-shelf", "Add selection to Shelf", t)
+                        .on_click(cx.listener(|s, _, _, cx| s.collect_matches(cx))),
+                );
+        }
         if self.job.is_none() && self.selected.len() == 1 && f.editable() {
             side = side.child(button("photo-edit", "Edit EXIF…", t).on_click(cx.listener(
                 |s, _, _, cx| {
@@ -654,12 +753,15 @@ impl Panel {
             if self.job.is_none() {
                 card = card.child(
                     row()
+                        .flex_wrap()
                         .text_sm()
                         .children(
                             [
                                 ("photos", "Gallery", Page::Gallery),
                                 ("timeline", "Timeline", Page::Timeline),
                                 ("similar", "Similar", Page::Similar),
+                                ("lens", "Lens · L", Page::Lens),
+                                ("detect", "Objects & faces", Page::Detect),
                                 ("map", "Map", Page::Map),
                             ]
                             .map(|(id, label, page)| {
@@ -667,7 +769,9 @@ impl Panel {
                                     .when(page == self.page, |b| b.bg(rgb(t.active)))
                                     .on_click(cx.listener(move |s, _, _, cx| {
                                         if let Some(p) = &mut s.ops.gallery {
-                                            p.show(page);
+                                            if page != Page::Lens || p.page != Page::Lens {
+                                                p.show(page);
+                                            }
                                             cx.notify();
                                         }
                                     }))
@@ -676,6 +780,8 @@ impl Panel {
                         .child(hint(
                             match self.page {
                                 Page::Gallery => "Arrow keys to browse".into(),
+                                Page::Lens => format!("{} ranked photos", self.order.len()),
+                                Page::Detect => "D to scan · No identification".into(),
                                 Page::Map => {
                                     format!("{} geotagged · Natural Earth", self.order.len())
                                 }
@@ -686,10 +792,21 @@ impl Panel {
                         )),
                 );
             }
+            if self.page == Page::Detect {
+                card = card.child(self.detection_bar(t, cx));
+            }
+            if self.page == Page::Lens {
+                card = card.child(self.lens_bar(t, cx));
+            }
             if self.job.is_none() || !self.order.is_empty() {
                 if self.order.is_empty() {
                     card = card.child(div().p_4().child(match self.page {
+                        Page::Detect => "No readable photos in this view.",
                         Page::Similar => "No visually similar photos found.",
+                        Page::Lens if self.lens.close_only => {
+                            "No close matches. Choose All to see more photos."
+                        }
+                        Page::Lens => "No other readable photos in this view.",
                         Page::Map => "No photos with EXIF GPS coordinates.",
                         _ => "No supported media in the current view.",
                     }));

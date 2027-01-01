@@ -1354,6 +1354,15 @@ impl Workspace {
             if count == 2 && tab.selected_entries().iter().all(|entry| !entry.folder) {
                 options.push(("Compare files", "Shift+F7", None));
             }
+            if count == 1
+                && !folder
+                && !tab.recursive
+                && crate::conversion::kind(&tab.selected_paths()[0])
+                    == Some(crate::conversion::Kind::Image)
+            {
+                options.push(("FilePika Lens", "Find similar", None));
+                options.push(("Detect objects & faces", "Offline", None));
+            }
             options.push(("Add to Shelf", "", None));
             if count == 1 && !folder {
                 options.push((
@@ -1451,6 +1460,14 @@ impl Workspace {
                         }
                         if label == "Convert to…" {
                             s.open_studio(cx);
+                            return;
+                        }
+                        if label == "Detect objects & faces" {
+                            s.open_detector(cx);
+                            return;
+                        }
+                        if label == "FilePika Lens" {
+                            s.open_lens(cx);
                             return;
                         }
                         if label == "Add to Shelf" {
