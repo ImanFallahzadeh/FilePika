@@ -133,6 +133,16 @@ Select a JPEG and choose **Edit EXIF** to change artist, description and capture
 
 Use **Ctrl+click** (**Cmd+click** on macOS) to toggle additional photos, or **Ctrl/Cmd+A** for the current view. Choose **Optimize selection** to open Conversion Studio with the selected images and adjust format, quality and size before export.
 
+### FilePika Lens
+
+Right-click a local image and choose **FilePika Lens** to rank the other visible images in that folder. You can also open **F3**, select a photo and press **L**. The reference stays above the results while you browse. Use **Space** to preview a result or **Use as reference** to search again from that photo.
+
+- **Balanced** combines color, texture and layout. **Color** favors similar palettes and textures. **Layout** emphasizes the arrangement of light and dark regions.
+- Choose **85% or higher** to narrow the list. Scores are relative visual comparisons within the current view. Even 100% can represent different files. Use SHA-256 in Properties to check file integrity.
+- Ctrl/Cmd-click several results and choose **Add selection to Shelf** to collect them without moving the originals.
+
+Lens uses local K-means clustering on thumbnail patches and checks rotations and reflections. It compares appearance and does not identify people or recognize named objects. No model download or network connection is required. Direct searches include the reference and up to 999 other visible images. The gallery size and decoding limits above apply.
+
 ## File Conversion Studio
 
 Select one or more local files of the same category and right-click **Convert to…**. You can also open **File Conversion Studio** from the command palette or press **Ctrl+Shift+M** (**Cmd+Shift+M** on macOS). With nothing selected, the shortcut opens a file picker.

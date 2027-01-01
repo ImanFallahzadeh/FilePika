@@ -156,7 +156,7 @@ impl State {
             self.save()
         }
     }
-    fn add(&mut self, paths: Vec<PathBuf>, cx: &App) {
+    pub(super) fn add(&mut self, paths: Vec<PathBuf>, cx: &App) {
         if paths.is_empty() {
             self.message = "Select or drop files first.".into();
             return;

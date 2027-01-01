@@ -8,6 +8,8 @@ on:
       - "crates/filepika/src/panes/commands/gallery.rs"
       - "crates/filepika/src/panes/commands/quick.rs"
       - "crates/filepika/src/gallery.rs"
+      - "crates/filepika/src/gallery/**"
+      - "crates/filepika/src/panes/commands/gallery/**"
       - "crates/filepika/assets/land-110m.json"
       - "crates/filepika/src/media_tools.rs"
       - "packaging/build-ffmpeg.sh"

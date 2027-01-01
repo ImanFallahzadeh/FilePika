@@ -1,4 +1,5 @@
 //! Folder-scoped photo catalog. Location and visual fingerprints never leave memory.
+pub mod lens;
 use crate::{
     conversion::{self, Kind},
     preview,

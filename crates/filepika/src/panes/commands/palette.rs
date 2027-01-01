@@ -33,6 +33,7 @@ enum PaletteAction {
     Storage,
     Cleanup,
     Gallery,
+    Lens,
     Assistant,
     Vault,
     Shelf,
@@ -112,6 +113,14 @@ impl Workspace {
                 "Ctrl+Shift+S",
                 Share,
             );
+            if count == 1
+                && !tab.recursive
+                && !tab.selected_entries()[0].folder
+                && crate::conversion::kind(&tab.selected_paths()[0])
+                    == Some(crate::conversion::Kind::Image)
+            {
+                add("FilePika Lens · Find similar photos", "", Lens);
+            }
             add("Git · Developer tools", "Ctrl+Shift+B", Developer);
             add("Open in VS Code", "", Editor(0));
             add("Open in Cursor", "", Editor(1));
@@ -294,6 +303,7 @@ impl Workspace {
             Recovery => self.open_recovery(false, cx),
             Storage => self.open_storage(cx),
             Cleanup => self.open_cleanup(cx),
+            Lens => self.open_lens(cx),
             Gallery => self.open_gallery(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),
