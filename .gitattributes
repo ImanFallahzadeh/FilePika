@@ -2,3 +2,5 @@ packaging/*.sh text eol=lf
 packaging/*.der binary
 packaging/**/*.plist text eol=lf
 packaging/**/*.desktop text eol=lf
+crates/filepika/assets/lens/*.onnx binary
+crates/filepika/assets/lens/*-LICENSE.txt text eol=lf

@@ -1361,6 +1361,7 @@ impl Workspace {
                     == Some(crate::conversion::Kind::Image)
             {
                 options.push(("FilePika Lens", "Find similar", None));
+                options.push(("Detect objects & faces", "Offline", None));
             }
             options.push(("Add to Shelf", "", None));
             if count == 1 && !folder {
@@ -1459,6 +1460,10 @@ impl Workspace {
                         }
                         if label == "Convert to…" {
                             s.open_studio(cx);
+                            return;
+                        }
+                        if label == "Detect objects & faces" {
+                            s.open_detector(cx);
                             return;
                         }
                         if label == "FilePika Lens" {

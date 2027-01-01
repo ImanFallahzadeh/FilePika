@@ -28,7 +28,7 @@ Search translates your request on the device and opens Instant Search. Summarizi
 
 ### Photo & Media Manager
 
-Opening the gallery reads visible media files, photo thumbnails and EXIF fields, including GPS coordinates. Similarity analysis and map rendering run locally. FilePika Lens learns color and texture patterns from thumbnails in memory. Closing the gallery discards this index. Adding matches to Shelf saves their paths. FilePika keeps gallery data in memory and uses a bundled world map without sending coordinates to a map service. Edited JPEG copies may still contain GPS and other identifying metadata. A sync service may upload copies saved to a synced folder.
+Opening the gallery reads visible media files, photo thumbnails and EXIF fields, including GPS coordinates. Similarity analysis and map rendering run locally. FilePika Lens learns color and texture patterns from thumbnails in memory. When you request object and face detection, the embedded models process images on your device. The gallery keeps detected regions, category labels and scores in memory. It does not identify people, build face profiles, upload photos or write detection tags to files. Closing the gallery discards these results and the similarity index. Adding matches to Shelf saves their paths. FilePika keeps gallery data in memory and uses a bundled world map without sending coordinates to a map service. Edited JPEG copies may still contain GPS and other identifying metadata. A sync service may upload copies saved to a synced folder.
 
 ### Quick Look
 

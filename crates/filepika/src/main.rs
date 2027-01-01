@@ -496,6 +496,15 @@ fn app_icon() -> image::RgbaImage {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-vision")) {
+        if let Err(e) = gallery::detect::Detectors::load()
+            .and_then(|m| m.detect(&image::DynamicImage::new_rgb8(64, 64)))
+        {
+            eprintln!("Bundled vision inference failed: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check-llm")) {
         #[cfg(bundled_llm)]
         if let Ok(text) = llm::generate(

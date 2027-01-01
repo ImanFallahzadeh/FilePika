@@ -34,6 +34,7 @@ enum PaletteAction {
     Cleanup,
     Gallery,
     Lens,
+    Detect,
     Assistant,
     Vault,
     Shelf,
@@ -120,6 +121,7 @@ impl Workspace {
                     == Some(crate::conversion::Kind::Image)
             {
                 add("FilePika Lens · Find similar photos", "", Lens);
+                add("Detect objects & faces · Offline", "", Detect);
             }
             add("Git · Developer tools", "Ctrl+Shift+B", Developer);
             add("Open in VS Code", "", Editor(0));
@@ -304,6 +306,7 @@ impl Workspace {
             Storage => self.open_storage(cx),
             Cleanup => self.open_cleanup(cx),
             Lens => self.open_lens(cx),
+            Detect => self.open_detector(cx),
             Gallery => self.open_gallery(cx),
             Activity => self.open_activity(cx),
             Automation => self.open_rules(cx),

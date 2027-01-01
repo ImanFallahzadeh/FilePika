@@ -125,6 +125,7 @@ jobs:
             "target/$TARGET/release/filepika" --check-smartctl
             "target/$TARGET/release/filepika" --check-ocr
             "target/$TARGET/release/filepika" --check-llm
+            "target/$TARGET/release/filepika" --check-vision
           fi
           binary="target/$TARGET/release/filepika"
           case "$RUNNER_OS" in
@@ -162,6 +163,7 @@ jobs:
           Invoke-SetupStep "$dir\filepika.exe" --check-smartctl
           Invoke-SetupStep "$dir\filepika.exe" --check-ocr
           Invoke-SetupStep "$dir\filepika.exe" --check-llm
+          Invoke-SetupStep "$dir\filepika.exe" --check-vision
           if ((Get-ItemProperty $key).DisplayVersion -ne $env:VERSION) { throw 'Incorrect installed version' }
           if ((Get-ItemProperty $key).Publisher -ne 'Iman Fallahzadeh') { throw 'Incorrect publisher' }
           if (!(Test-Path "$dir\LICENSE")) { throw 'Missing MIT license' }
@@ -221,6 +223,7 @@ jobs:
             "$binary" --check-smartctl
             "$binary" --check-ocr
             "$binary" --check-llm
+            "$binary" --check-vision
           fi
           case "$RUNNER_OS" in
             Windows)
@@ -252,6 +255,8 @@ jobs:
           $exe = 'out/FilePika-Windows-x64-Media.exe'
           $smart = Start-Process $exe -ArgumentList '--check-smartctl' -Wait -PassThru -WindowStyle Hidden
           if ($smart.ExitCode) { throw 'Embedded smartctl failed' }
+          $vision = Start-Process $exe -ArgumentList '--check-vision' -Wait -PassThru -WindowStyle Hidden
+          if ($vision.ExitCode) { throw 'Embedded visual detection failed' }
           $llm = Start-Process $exe -ArgumentList '--check-llm' -Wait -PassThru -WindowStyle Hidden
           if ($llm.ExitCode) { throw 'Embedded language model failed' }
           $ocr = Start-Process $exe -ArgumentList '--check-ocr' -Wait -PassThru -WindowStyle Hidden

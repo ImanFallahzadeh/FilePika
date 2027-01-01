@@ -4,3 +4,9 @@ resolver = "3"
 
 [profile.dev]
 debug = 0
+
+# Keep the portable Windows Media edition within the updater package budget.
+[profile.release.package.rten]
+opt-level = "s"
+[profile.release.package.rten-onnx]
+opt-level = "s"
